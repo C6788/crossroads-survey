@@ -1,0 +1,146 @@
+{
+  "example": true,
+  "hourlyCapacity": 1200,
+  "rows": [
+    {
+      "period": "07:00 – 08:00",
+      "direction": "E",
+      "queue": 42.5,
+      "delay": 28.4,
+      "volume": 198
+    },
+    {
+      "period": "07:00 – 08:00",
+      "direction": "W",
+      "queue": 30.1,
+      "delay": 22.5,
+      "volume": 161
+    },
+    {
+      "period": "07:00 – 08:00",
+      "direction": "S",
+      "queue": 39.3,
+      "delay": 34.1,
+      "volume": 181
+    },
+    {
+      "period": "07:00 – 08:00",
+      "direction": "N",
+      "queue": 51.2,
+      "delay": 33.6,
+      "volume": 220
+    },
+    {
+      "period": "08:00 – 09:00",
+      "direction": "E",
+      "queue": 52.6,
+      "delay": 37.3,
+      "volume": 269
+    },
+    {
+      "period": "08:00 – 09:00",
+      "direction": "W",
+      "queue": 38.1,
+      "delay": 29.4,
+      "volume": 206
+    },
+    {
+      "period": "08:00 – 09:00",
+      "direction": "S",
+      "queue": 47.3,
+      "delay": 47.6,
+      "volume": 232
+    },
+    {
+      "period": "08:00 – 09:00",
+      "direction": "N",
+      "queue": 63.4,
+      "delay": 42.8,
+      "volume": 309
+    },
+    {
+      "period": "09:00 – 10:00",
+      "direction": "E",
+      "queue": 37.8,
+      "delay": 28.1,
+      "volume": 202
+    },
+    {
+      "period": "09:00 – 10:00",
+      "direction": "W",
+      "queue": 31.7,
+      "delay": 21.5,
+      "volume": 159
+    },
+    {
+      "period": "09:00 – 10:00",
+      "direction": "S",
+      "queue": 38.3,
+      "delay": 32.1,
+      "volume": 189
+    },
+    {
+      "period": "09:00 – 10:00",
+      "direction": "N",
+      "queue": 47.8,
+      "delay": 31.6,
+      "volume": 220
+    },
+    {
+      "period": "10:00 – 11:00",
+      "direction": "E",
+      "queue": 56.4,
+      "delay": 41.5,
+      "volume": 264
+    },
+    {
+      "period": "10:00 – 11:00",
+      "direction": "W",
+      "queue": 43.1,
+      "delay": 32.5,
+      "volume": 198
+    },
+    {
+      "period": "10:00 – 11:00",
+      "direction": "S",
+      "queue": 52.3,
+      "delay": 47.1,
+      "volume": 225
+    },
+    {
+      "period": "10:00 – 11:00",
+      "direction": "N",
+      "queue": 68.5,
+      "delay": 44.2,
+      "volume": 343
+    },
+    {
+      "period": "11:00 – 12:00",
+      "direction": "E",
+      "queue": 36.4,
+      "delay": 28.6,
+      "volume": 186
+    },
+    {
+      "period": "11:00 – 12:00",
+      "direction": "W",
+      "queue": 24.1,
+      "delay": 19.5,
+      "volume": 152
+    },
+    {
+      "period": "11:00 – 12:00",
+      "direction": "S",
+      "queue": 37.2,
+      "delay": 31,
+      "volume": 174
+    },
+    {
+      "period": "11:00 – 12:00",
+      "direction": "N",
+      "queue": 45.4,
+      "delay": 31.3,
+      "volume": 192
+    }
+  ]
+}

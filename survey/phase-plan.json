@@ -1,0 +1,9 @@
+{
+  "phaseStart": "17:15:04",
+  "phases": [
+    { "direction": "W", "green": 36, "yellow": 3, "allRed": 2 },
+    { "direction": "E", "green": 39, "yellow": 3, "allRed": 4 },
+    { "direction": "S", "green": 26, "yellow": 3, "allRed": 2 },
+    { "direction": "N", "green": 40, "yellow": 3, "allRed": 4 }
+  ]
+}

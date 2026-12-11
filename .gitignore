@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+survey/raw/*
+!survey/raw/.gitkeep
+dist/
+/public/data/survey.json
+/十字路口交通调查.html
+/design/
+/项目结构规划.md
+.env
+.env.*
+!.env.example
