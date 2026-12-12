@@ -1,3 +1,4 @@
+import { createParkRoutes, type ParkPoint } from './campus'
 import { MathUtils } from 'three'
 import { approaches, edge, zebraOffset } from './lanes'
 import { arcLength, bend, slipCrossing, slipPose, slipWidth } from './slip'
@@ -13,7 +14,7 @@ const turns = approaches.map((_, i) => {
 
 type Track = { arm: number; side: number; offset: number; reserved: boolean }
 export type Crossing = { kind: 'main'; track: Track } | { kind: 'slip'; arm: number; side: number }
-export type Waypoint = { x: number; z: number; crossing?: Crossing }
+export type Waypoint = ParkPoint & { crossing?: Crossing }
 
 // Follow the same arc and straight tangents as the pavement in ground.ts.
 function pavement(i: number, s: number, offset: number) {
@@ -51,17 +52,22 @@ function slip(path: Waypoint[], i: number, side: number) {
   })
 }
 
+export function crossingHalfLength(arm: number) {
+  return approaches[arm].halfWidth + 2.5
+}
+
 function crossStreet(path: Waypoint[], track: Track) {
   const { arm, side, offset } = track
   const road = approaches[arm]
   const x = zebraOffset - road.stop + offset
-  const z = side * (road.halfWidth + 2.5)
+  const z = side * crossingHalfLength(arm)
   path.push(turns[arm](x, z), { ...turns[arm](x, -z), crossing: { kind: 'main', track } })
 }
 
 export function createFootpaths() {
   // Reserve distinct waiting places on the narrow islands. Each crossing
   // links corner i to i+1. Continuing in the same sense cannot double back.
+  const park = createParkRoutes()
   const tracks = approaches.flatMap((_, arm) =>
     [-1, 1].flatMap((side) =>
       [0.43, 1.27].map((distance) => ({ arm, side, offset: side * distance, reserved: false })),
@@ -80,9 +86,11 @@ export function createFootpaths() {
     const path: Waypoint[] = []
     const side = sign()
     const first = Math.random() < 0.58 ? (book(corner, side) ?? book(corner, -side)) : undefined
-    sidewalk(path, corner, entrance, true, !!first)
+    if (entrance === 0) path.push(...park(corner, true))
+    else sidewalk(path, corner, entrance, true, !!first)
     if (!first) {
-      sidewalk(path, corner, -entrance, false, false)
+      if (entrance && Math.random() < 0.45) path.push(...park(corner, false))
+      else sidewalk(path, corner, entrance ? -entrance : sign(), false, false)
       return path
     }
     slip(path, corner, -1)
@@ -94,7 +102,8 @@ export function createFootpaths() {
       corner = (corner + second.side + 4) % 4
     }
     slip(path, corner, 1)
-    sidewalk(path, corner, sign(), false, true)
+    if (Math.random() < 0.4) path.push(...park(corner, false))
+    else sidewalk(path, corner, sign(), false, true)
     return path
   }
 }

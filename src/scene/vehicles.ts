@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { randomSource } from './ground'
 import { boundaryPlanes, Model } from './models'
 
 const wheel = new T.CylinderGeometry(0.5, 0.5, 1, 10).toNonIndexed()
@@ -95,6 +96,44 @@ function truckCab(model: Model, front: number, type: HeavyTruck, paint: string) 
   }
 }
 
+function sandLoad(model: Model, rear: number, end: number, paint: string) {
+  const random = randomSource(new T.Color(paint).getHex() + 1)
+  const soil = new T.Color('#a67c50')
+  const rows: T.Vector3[][] = []
+  // The edges meet the inside walls below the rail. Two uneven crests rise above it.
+  const columns = 10
+  const strips = 5
+  for (let i = 0; i <= columns; i++) {
+    const row: T.Vector3[] = []
+    rows.push(row)
+    for (let j = 0; j <= strips; j++) {
+      const u = (i + (i > 0 && i < columns ? (random() - 0.5) * 0.5 : 0)) / columns
+      const v = (j + (j > 0 && j < strips ? (random() - 0.5) * 0.5 : 0)) / strips
+      const taper = Math.min(1, u * 5, (1 - u) * 5)
+      const ridge = 0.51 + 0.09 * Math.sin(u * 8)
+      const slope = v < ridge ? v / ridge : (1 - v) / (1 - ridge)
+      const crest = 0.66 + 0.15 * Math.cos((u - 0.23) * 12)
+      const height = 2.45 + taper * slope * crest + (random() - 0.5) * 0.09
+      row.push(new T.Vector3(T.MathUtils.lerp(rear + 0.17, end - 0.17, u), height, (v - 0.5) * 2.07))
+    }
+  }
+  function face(a: T.Vector3, b: T.Vector3, c: T.Vector3) {
+    const shade = soil.clone().multiplyScalar(0.91 + random() * 0.18)
+    for (const point of [a, b, c]) {
+      model.vertices.push(point.x, point.y, point.z)
+      model.colors.push(shade.r, shade.g, shade.b)
+    }
+  }
+  for (let i = 0; i < columns; i++) {
+    for (let j = 0; j < strips; j++) {
+      const a = rows[i][j], b = rows[i][j + 1]
+      const c = rows[i + 1][j], d = rows[i + 1][j + 1]
+      face(a, b, c)
+      face(b, d, c)
+    }
+  }
+}
+
 function tipperBed(model: Model, rear: number, end: number, paint: string) {
   const add = model.add.bind(model)
   const x = (rear + end) / 2
@@ -105,6 +144,7 @@ function tipperBed(model: Model, rear: number, end: number, paint: string) {
   add(rear + 0.09, 1.89, 0, 0.18, 1.64, 2.38, paint)
   add(end - 0.09, 2.17, 0, 0.18, 2.24, 2.4, paint)
   add(end + 0.37, 3.23, 0, 1.12, 0.16, 2.42, paint)
+  sandLoad(model, rear, end, paint)
   for (const s of [-1, 1]) {
     add(x, 1.86, s * 1.11, length, 1.52, 0.17, paint)
     for (let i = 0; i <= 5; i++) {
@@ -198,10 +238,25 @@ function truck(model: Model, type: 'dump' | 'boxTruck', paint: string) {
   }
 }
 
+const pail = new T.CylinderGeometry(0.5, 0.43, 1, 12).toNonIndexed()
+
+function tricycleCargo(model: Model) {
+  const add = model.add.bind(model)
+  // Two parcels and a lidded pail sit on the bed at y = 0.73.
+  add(-0.37, 1.1, -0.18, 0.7, 0.74, 0.64, '#c48a50')
+  add(-0.37, 1.1, -0.18, 0.705, 0.746, 0.095, '#efd09a')
+  add(-0.22, 1.474, -0.36, 0.21, 0.01, 0.13, '#fff4d9')
+  add(-1.08, 0.99, -0.22, 0.54, 0.52, 0.47, '#e1b77c', 0.14)
+  add(-1.08, 0.99, -0.22, 0.08, 0.526, 0.475, '#a57649', 0.14)
+  add(-0.88, 1.01, 0.3, 0.45, 0.56, 0.45, '#50a5af', 0, pail)
+  add(-0.88, 1.31, 0.3, 0.48, 0.06, 0.48, '#e4e8d9', 0, pail)
+}
+
 function tricycle(model: Model, paint: string) {
   const add = model.add.bind(model)
   add(-0.14, 0.39, 0, 2.42, 0.19, 0.48, '#373538')
   add(-0.69, 0.64, 0, 1.75, 0.18, 1.34, new T.Color(paint).multiplyScalar(0.52).getStyle())
+  tricycleCargo(model)
   for (const s of [-1, 1]) {
     add(-0.69, 0.92, s * 0.62, 1.75, 0.54, 0.1, paint)
     add(-0.69, 1.3, s * 0.62, 1.75, 0.06, 0.07, paint)

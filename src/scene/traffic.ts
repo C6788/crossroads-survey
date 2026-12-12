@@ -2,6 +2,7 @@ import * as T from 'three'
 import { phaseIndex } from '../survey'
 import { createFleet, createFlow } from './flow'
 import { approaches, edge, laneWidth, zebraOffset, zebraWidth, type Approach, type Lane } from './lanes'
+import { addPedestrianSignals } from './pedestrianSignals'
 import { arcLength, bend, giveWay, slipCrossing, slipPose } from './slip'
 import { demoCycle, demoPhases, signal } from './timing'
 import { createWalkers } from './walkers'
@@ -84,7 +85,7 @@ function rightRoute(road: Approach) {
 
 export function addTraffic(scene: T.Scene) {
   const fleet = createFleet()
-  const walk = createWalkers(scene)
+  const walkers = createWalkers(scene)
   const arms = approaches.map((road, i) => {
     const arm = new T.Group()
     arm.name = road.direction
@@ -128,6 +129,7 @@ export function addTraffic(scene: T.Scene) {
     return {
       phaseId,
       heads,
+      pedestrianLights: addPedestrianSignals(arm, road),
       lanes,
       bypass: createFlow(arm, fleet, rightRoute(road)),
     }
@@ -153,9 +155,9 @@ export function addTraffic(scene: T.Scene) {
       }
     })
     const slipClear = arms.map(({ bypass }) => bypass.canYield(slipCrossing + 2.1))
-    const yielding = walk(dt, time, phase, clear, slipClear)
+    walkers.step(dt, time, phase, clear, slipClear)
     arms.forEach(({ phaseId, lanes, bypass }, i) => {
-      bypass.step(dt, yielding[i] ? 0 : Infinity)
+      bypass.step(dt, walkers.crossings[i].slipOccupied ? 0 : Infinity)
       for (const { flow, blocked } of lanes)
         flow.step(dt, phaseId === phase.index ? greenSeconds : 0, blocked)
     })
@@ -183,9 +185,12 @@ export function addTraffic(scene: T.Scene) {
     }
     previous = time
     const phase = signal(time)
-    return arms.map(({ phaseId, heads, lanes, bypass }) => {
+    return arms.map(({ phaseId, heads, pedestrianLights, lanes, bypass }, i) => {
       const light = phase.index === phaseId ? phase.light : 'red'
       for (const setLight of heads) setLight(light)
+      const { mainOpen, mainOccupied } = walkers.crossings[i]
+      // Flash green while the last walkers finish and new arrivals wait.
+      pedestrianLights(mainOpen || (mainOccupied && time % 1 < 0.5), mainOccupied)
       bypass.draw()
       return lanes.reduce((total, { flow }) => total + flow.draw(), 0)
     })

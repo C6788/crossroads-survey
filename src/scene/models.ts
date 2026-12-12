@@ -1,3 +1,4 @@
+import { benches, hoops, type Activity } from './campus'
 import * as T from 'three'
 import { randomSource } from './ground'
 import { approaches, edge } from './lanes'
@@ -103,12 +104,6 @@ export function scenery() {
       rotate ? Math.PI / 2 : 0,
     )
   }
-  function student(x: number, z: number, color: string) {
-    add(x, 0.42, z, 0.32, 0.84, 0.29, '#34394b')
-    add(x, 1.13, z, 0.48, 0.69, 0.4, color)
-    add(x, 1.65, z, 0.37, 0.38, 0.39, '#e6af85')
-    add(x, 1.85, z, 0.4, 0.17, 0.43, '#413637')
-  }
   // North and south campus greens.
   for (const [x, z, h] of [
     [-41, -41, 5.6],
@@ -116,7 +111,7 @@ export function scenery() {
     [-39, -29, 3.4],
     [-23, -42, 6],
     [-22, -26, 4],
-    [-23, -30, 3],
+    [-24, -33, 3],
     [23, 40, 6],
     [19, 34, 4.5],
     [19, 30, 3.7],
@@ -141,11 +136,7 @@ export function scenery() {
     bush(24 + rand() * 18, -23.2)
     bush(32 + rand() * 10, 23 + rand() * 12)
   }
-  bench(-21, -30, true)
-  bench(-32, -19)
-  bench(24, 24)
-  bench(33, 25, true)
-  bench(-34, 34)
+  for (const seat of benches) bench(seat.x, seat.z, seat.rotated)
   for (let i = 0; i < 4; i++) {
     const cos = Math.round(Math.cos((Math.PI * i) / 2)),
       sin = Math.round(Math.sin((Math.PI * i) / 2))
@@ -173,14 +164,16 @@ export function scenery() {
     const [rx, rz] = local(-38.5, 14.65)
     for (const height of [0.38, 0.78]) add(rx, height, rz, 9, 0.07, 0.07, '#969b9c', (-i * Math.PI) / 2)
   }
-  for (const x of [22.1, 42.3]) {
+  for (const x of hoops) {
     add(x, 1.42, -31.25, 0.13, 2.84, 0.13, '#e4e7dd')
     add(x, 2.98, -31.25, 0.12, 1, 1.7, '#ffffff')
-    add(x + (x < 30 ? 0.37 : -0.37), 2.67, -31.25, 0.6, 0.13, 0.6, '#ff7736')
+    const rimX = x + (x < 30 ? 0.37 : -0.37)
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6
+      add(rimX + 0.3 * Math.cos(a), 2.67, -31.25 + 0.3 * Math.sin(a),
+        0.17, 0.07, 0.07, '#ff7736', -a - Math.PI / 2)
+    }
   }
-  student(26, -31, '#ff7025')
-  student(29, -28, '#fff8dc')
-  student(33, -32, '#e95330')
   for (const z of [-38, -24.5]) {
     for (let i = 0; i <= 8; i++) add(21.4 + i * 2.7, 1.5, z, 0.1, 3, 0.11, '#3b644c')
     for (let y = 0.45; y <= 3; y += 0.6) add(32.2, y, z, 21.6, 0.04, 0.04, '#567865')
@@ -213,10 +206,60 @@ export function pedestrian(color: string) {
     person.add(foot, hand)
     return { foot, hand, side }
   })
+  const unit = (value: number) => T.MathUtils.clamp(value, 0, 1)
+  let folded: T.Mesh | undefined
+  let ball: T.Mesh | undefined
+  function activity(action: Activity, elapsed: number) {
+    person.rotation.y = action.yaw
+    if (action.kind === 'sit') {
+      if (!folded) {
+        const legs = new Model()
+        for (const side of [-0.12, 0.12]) {
+          legs.add(side, 0.83, 0.2, 0.18, 0.18, 0.47, '#34394b')
+          legs.add(side, 0.59, 0.42, 0.18, 0.46, 0.19, '#34394b')
+          legs.add(side, 0.35, 0.47, 0.19, 0.12, 0.31, '#252934')
+        }
+        folded = legs.mesh()
+        person.add(folded)
+      }
+      person.position.y = 0.04
+      folded.visible = true
+      for (const { foot, hand } of limbs) {
+        foot.visible = false
+        hand.rotation.x = -0.65
+      }
+      return
+    }
+    if (!ball) {
+      ball = new T.Mesh(new T.SphereGeometry(0.18, 10, 8), new T.MeshLambertMaterial({ color: '#e87724' }))
+      person.add(ball)
+    }
+    const t = elapsed % action.interval
+    const lift = unit(t / 0.45)
+    const flight = unit((t - 0.45) / 1.05)
+    const back = unit((t - 1.5) / 1.2)
+    const jump = 0.28 * Math.sin(Math.PI * unit((t - 0.18) / 0.62))
+    person.position.y = jump
+    for (const { hand } of limbs) hand.rotation.x = -0.65 - 2.05 * lift * (1 - flight)
+    ball.visible = true
+    const handZ = 0.32
+    const z = handZ + (action.range - handZ) * flight * (1 - back)
+    let height = 1.06 + 0.91 * lift + jump
+    if (t >= 0.45) height = 2.19 + 0.48 * flight + 4.9 * flight * (1 - flight)
+    if (t >= 1.5) {
+      // Drop from the rim, bounce once, and return to the shooter's hands.
+      height = back < 0.52 ? 2.67 - 2.49 * (back / 0.52) ** 2
+        : 0.18 + 0.88 * ((back - 0.52) / 0.48) + 0.52 * Math.sin(Math.PI * (back - 0.52) / 0.48)
+    }
+    ball.position.set(0, height - jump, z)
+  }
   function stride(distance: number) {
+    if (folded) folded.visible = false
+    if (ball) ball.visible = false
     const swing = Math.sin((distance * Math.PI) / 0.77)
     person.position.y = -0.035 * swing ** 2
     for (const { foot, hand, side } of limbs) {
+      foot.visible = true
       foot.rotation.x = side * swing * 0.48
       hand.rotation.x = -side * swing * 0.39
     }
@@ -224,5 +267,5 @@ export function pedestrian(color: string) {
   person.traverse((node) => {
     if (node instanceof T.Mesh) node.material.clippingPlanes = boundaryPlanes
   })
-  return { person, stride }
+  return { person, stride, activity }
 }
