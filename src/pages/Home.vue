@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="road" class="lane-counts">
           <strong>进口 {{ road.inbound }} 条</strong>
-          <span>{{ road.left }} 条左转、{{ road.straight }} 条直行、1 条独立右转</span>
+          <span>{{ road.left }} 条左转、<template v-if="road.sharedCount">{{ road.sharedCount }} 条直行兼左转、</template>{{ road.straight - road.sharedCount }} 条直行、1 条独立右转</span>
           <strong>出口 {{ road.outbound }} 条</strong>
           <span
             >{{ road.outbound - 1 }} 条接{{ names[road.throughFrom] }}直行，1 条接{{

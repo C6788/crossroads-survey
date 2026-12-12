@@ -39,14 +39,16 @@ export const approaches = sections.map((road, i) => {
   const dx = cross.halfWidth - cornerEdge
   const dz = road.halfWidth - cornerEdge
   const lanes = Array.from({ length: road.left + road.straight }, (_, index) => {
-    const turn = index < road.left
+    const shared = road.direction === 'N' && index === 1
+    const marking = index < road.left ? 'left' : shared ? 'shared' : 'straight'
     const center = road.inboundStart + (index + 0.5) * laneWidth
     // Left turns enter separate inner lanes of the next road. The outer
     // receiving lane is reserved for the independent right turn.
-    const exit = turn ? cross.throughStart + (index + 0.5) * laneWidth : center
-    return { index, turn, center, exit }
+    const leftExit = cross.throughStart + (index + 0.5) * laneWidth
+    return { index, marking, center, leftExit } as const
   })
-  return { ...road, lanes, dx, dz, stop: 18.2 + dx, rightFrom: cross.direction }
+  const sharedCount = lanes.filter((lane) => lane.marking === 'shared').length
+  return { ...road, lanes, sharedCount, dx, dz, stop: 18.2 + dx, rightFrom: cross.direction }
 })
 export type Approach = (typeof approaches)[number]
 export type Lane = Approach['lanes'][number]

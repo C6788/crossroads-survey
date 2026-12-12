@@ -108,6 +108,7 @@ type Route = {
 }
 
 type Driver = {
+  route: Route
   mesh: T.Mesh
   type: VehicleType
   length: number
@@ -163,13 +164,15 @@ function turnsConflict(inner: VehicleType, outer: VehicleType) {
   return inner !== 'dump' || outer !== 'dump'
 }
 
-export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, route: Route) {
-  const { entry, stop, finish, movement } = route
+export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, primary: Route, alternate?: Route) {
+  const { entry, stop, movement } = primary
   const cars: Driver[] = []
   const meanWait = movement === 'straight' ? 5.8 : 8.5
   let arrival = random(0, meanWait)
 
-  function arrive(requested: VehicleType) {
+  function arrive(forceCar = false) {
+    const route = alternate && Math.random() < 0.5 ? alternate : primary
+    const requested = forceCar ? 'car' : fleet.choose(route)
     const tail = cars.at(-1)
     const margin = random(0, 0.65)
     const space = tail ? tail.front - tail.length - entry - minimumGap - margin : Infinity
@@ -184,9 +187,10 @@ export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, 
     mesh.name = route.name
     arm.add(mesh)
     const laneSpeed =
-      movement === 'right' ? random(5.3, 7.4) : movement === 'left' ? random(7.1, 9.1) : random(9.1, 12.2)
+      route.movement === 'right' ? random(5.3, 7.4) : route.movement === 'left' ? random(7.1, 9.1) : random(9.1, 12.2)
     const cruise = trike ? random(4.2, 5.7) : heavy ? laneSpeed * 0.86 : laneSpeed
     cars.push({
+      route,
       mesh,
       type,
       front: entry,
@@ -210,8 +214,9 @@ export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, 
     // steady stream of cars cannot hold a trailer through multiple greens.
     return cars.some(
       (other) =>
+        other.route.movement === 'left' &&
         (other.reserved || other.front > stop || other.readyFor > readyFor) &&
-        other.front - other.length < route.bendEnd + 0.6 &&
+        other.front - other.length < other.route.bendEnd + 0.6 &&
         (inside ? turnsConflict(other.type, type) : turnsConflict(type, other.type)),
     )
   }
@@ -224,7 +229,7 @@ export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, 
     arrival -= dt
     if (arrival <= 0) {
       arrival += 1.6 - meanWait * Math.log(1 - Math.random())
-      arrive(fleet.choose(route))
+      arrive()
     }
     let leader: Driver | undefined
     for (const car of cars) {
@@ -243,7 +248,7 @@ export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, 
       const tooLate = greenSeconds < 3 && (car.speed < 1 || distance > car.speed * (greenSeconds - 0.3))
       const closed = greenSeconds <= 0 || tooLate
       let yielding = false
-      if (blocked && distance >= 0 && (!leader || leader.front > stop)) {
+      if (blocked && car.route.movement === 'left' && distance >= 0 && (!leader || leader.front > stop)) {
         // Claim the bend before reaching braking distance. Once committed,
         // keep priority through the turn, even when the signal changes.
         const approaching = distance <= car.speed ** 2 / (2 * braking) + 1
@@ -264,7 +269,7 @@ export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, 
       car.front = Math.min(boundary, car.front + car.speed * dt)
       leader = car
     }
-    while (cars.length && cars[0].front - cars[0].length >= finish) {
+    while (cars.length && cars[0].front - cars[0].length >= cars[0].route.finish) {
       fleet.leave(cars.shift()!)
     }
   }
@@ -272,7 +277,7 @@ export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, 
   function draw() {
     let queued = 0
     for (const car of cars) {
-      placeVehicle(car, route)
+      placeVehicle(car, car.route)
       if (car.speed < 0.5 && car.front <= stop) queued++
     }
     return queued
@@ -286,13 +291,13 @@ export function createFlow(arm: T.Group, fleet: ReturnType<typeof createFleet>, 
     )
   }
 
-  function occupiedUntil(end: number) {
-    return cars.some((car) => car.front > stop && car.front - car.length < end)
+  function occupiedUntil(end: number, movement?: Route['movement']) {
+    return cars.some((car) => (!movement || car.route.movement === movement) && car.front > stop && car.front - car.length < end)
   }
 
   function admitCar() {
-    if (arrive('car')) arrival = Math.max(1.6, arrival)
+    if (arrive(true)) arrival = Math.max(1.6, arrival)
   }
 
-  return { step, draw, canYield, occupiedUntil, finish, admitCar, blocksTurn }
+  return { step, draw, canYield, occupiedUntil, admitCar, blocksTurn }
 }

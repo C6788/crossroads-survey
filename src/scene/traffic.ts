@@ -40,27 +40,27 @@ function signalHead(parent: T.Group, x: number, z: number) {
   }
 }
 
-function mainRoute(road: Approach, lane: Lane) {
+function mainRoute(road: Approach, lane: Lane, movement: 'left' | 'straight') {
   // Concentric turns end tangent to separate receiving lanes. Progress is
   // arc length, so spacing and speed also hold through the bend.
   const cz = -road.halfWidth - 1.8
   const r = lane.center - cz
-  const cx = lane.exit - r
+  const cx = lane.leftExit - r
   const turnLength = (r * Math.PI) / 2
   function pose(x: number) {
     const distance = x - cx
-    if (!lane.turn || distance <= 0) return { x, z: lane.center, angle: 0 }
-    if (distance >= turnLength) return { x: lane.exit, z: cz - (distance - turnLength), angle: Math.PI / 2 }
+    if (movement === 'straight' || distance <= 0) return { x, z: lane.center, angle: 0 }
+    if (distance >= turnLength) return { x: lane.leftExit, z: cz - (distance - turnLength), angle: Math.PI / 2 }
     const angle = distance / r
     return { x: cx + r * Math.sin(angle), z: cz + r * Math.cos(angle), angle }
   }
   return {
-    name: (lane.turn ? 'left-' : 'straight-') + (lane.index + 1),
-    movement: lane.turn ? 'left' : 'straight',
+    name: movement + '-' + (lane.index + 1),
+    movement,
     outer: lane.index === road.lanes.length - 1,
     entry: -edge,
     stop: -road.stop - 0.5,
-    finish: lane.turn ? cx + turnLength + cz + edge : edge,
+    finish: movement === 'left' ? cx + turnLength + cz + edge : edge,
     bendEnd: cx + turnLength,
     pose,
   } as const
@@ -103,20 +103,27 @@ export function addTraffic(scene: T.Scene) {
     arm.add(mast)
     const phaseId = phaseIndex(road.direction)
     const heads = [signalHead(arm, mastX, leftZ), signalHead(arm, mastX, straightZ)]
-    const flows = road.lanes.map((lane) => createFlow(arm, fleet, mainRoute(road, lane)))
-    const lanes = road.lanes.map((lane) => {
-      const flow = flows[lane.index]
-      const inside = flows[lane.index - 1]
-      const outside = lane.index + 1 < road.left ? flows[lane.index + 1] : undefined
+    const laneFlows = road.lanes.map((lane) => {
+      const primary = mainRoute(road, lane, lane.marking === 'left' ? 'left' : 'straight')
+      const alternate = lane.marking === 'shared' ? mainRoute(road, lane, 'left') : undefined
+      const flow = createFlow(arm, fleet, primary, alternate)
+      const exits = (alternate ? [primary, alternate] : [primary]).map((route) => {
+        const exit = (i + (route.movement === 'left' ? 1 : 2)) % 4
+        return { exit, movement: route.movement, clearAt: route.finish - edge + approaches[exit].stop }
+      })
+      return { flow, exits, lane }
+    })
+    const lanes = laneFlows.map(({ flow, exits, lane }) => {
+      const inside = laneFlows[lane.index - 1]
+      const outside = laneFlows[lane.index + 1]
+      const hasTurningNeighbor = inside?.lane.marking === 'left' || (outside && outside.lane.marking !== 'straight')
       const blocked =
-        lane.turn && road.left > 1
+        lane.marking !== 'straight' && hasTurningNeighbor
           ? (type: VehicleType, readyFor: number) =>
-              !!(inside?.blocksTurn(type, readyFor, true) || outside?.blocksTurn(type, readyFor, false))
+              !!(inside?.flow.blocksTurn(type, readyFor, true) || outside?.flow.blocksTurn(type, readyFor, false))
           : undefined
-      const exit = (i + (lane.turn ? 1 : 2)) % 4
       const entryClear = zebraOffset + zebraWidth / 2 - road.stop + 0.5
-      const exitClear = flow.finish - edge + approaches[exit].stop
-      return { flow, exit, entryClear, exitClear, blocked }
+      return { flow, exits, entryClear, blocked }
     })
     return {
       phaseId,
@@ -136,9 +143,10 @@ export function addTraffic(scene: T.Scene) {
     // Give the last cars from the preceding phase time to clear the far
     // zebra. A car past its line always completes its movement.
     arms.forEach(({ phaseId, lanes }, i) => {
-      for (const { flow, exit, entryClear, exitClear } of lanes) {
+      for (const { flow, exits, entryClear } of lanes) {
         if (flow.occupiedUntil(entryClear)) clear[i] = false
-        if (flow.occupiedUntil(exitClear)) {
+        for (const { exit, movement, clearAt } of exits) {
+          if (!flow.occupiedUntil(clearAt, movement)) continue
           clear[exit] = false
           if (phaseId !== phase.index) greenSeconds = 0
         }

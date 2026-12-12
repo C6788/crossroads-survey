@@ -121,15 +121,19 @@ export function groundMap() {
       g.restore()
     }
   }
-  function arrow(x: number, z: number, movement: 'left' | 'straight' | 'out') {
+  function arrow(x: number, z: number, movement: 'left' | 'straight' | 'shared') {
     g.save()
     g.translate(x, z)
-    if (movement === 'out') g.rotate(Math.PI)
     g.fillStyle = white
     if (movement === 'left') {
       line(white, 0.32, 'M-2 0H0.65Q1.4 0 1.4 -.78')
       g.fill(new Path2D('M.66 -.61L1.4 -1.43L2.14 -.61Z'))
-    } else {
+    }
+    if (movement === 'shared') {
+      line(white, 0.32, 'M-1.8 0Q-.65 0 -.65 -.8')
+      g.fill(new Path2D('M-1.35 -.62L-.65 -1.43L.05 -.62Z'))
+    }
+    if (movement !== 'left') {
       rect(white, -2, -0.14, 3.2, 0.28)
       g.fill(new Path2D('M0.4 -0.65L2.3 0L0.4 0.65Z'))
     }
@@ -148,13 +152,12 @@ export function groundMap() {
     }
     for (const lane of lanes) {
       if (lane.index > 0) divider(lane.center - laneWidth / 2, true)
-      arrow(-edge + 3.1, lane.center, lane.turn ? 'left' : 'straight')
-      arrow(-stop - 8, lane.center, lane.turn ? 'left' : 'straight')
+      arrow(-edge + 3.1, lane.center, lane.marking)
+      arrow(-stop - 8, lane.center, lane.marking)
     }
-    for (let i = 0; i < outbound - 1; i++) {
+    for (let i = 1; i < outbound - 1; i++) {
       const z = -throughStart - i * laneWidth
-      if (i) divider(z, false)
-      arrow(-stop - 9, z - laneWidth / 2, 'out')
+      divider(z, false)
     }
     // Curb and planting between opposing streams. The median ends just
     // before the crosswalk, leaving a continuous pedestrian crossing.
