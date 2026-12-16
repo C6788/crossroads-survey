@@ -1,4 +1,6 @@
 node_modules/
+__pycache__/
+*.local.json
 .DS_Store
 survey/raw/*
 !survey/raw/.gitkeep

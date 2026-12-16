@@ -7,10 +7,10 @@ import { createApproachFocus } from './focus'
 import { extensions } from './extensions'
 import { routeFor } from './routes'
 import { approaches, edge, limit } from './lanes'
-import { bearings } from '../survey'
-import type { Direction, Survey } from '../survey/types'
+import { bearings, type Direction, type Survey } from '../survey/types'
+import type { Simulation } from '../control/replay'
 
-export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], tail: HTMLElement) {
+export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], tail: HTMLElement, simulation = false) {
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
@@ -57,7 +57,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], ta
   const { campus, towerBounds } = campusBuilding()
   scene.add(base, lip, ground, scenery(), campus)
   extensions(scene)
-  const traffic = addTraffic(scene)
+  const traffic = addTraffic(scene, simulation)
   const anchors = bearings.map((_, i) =>
     new T.Vector3(-edge - 3, 0, 0).applyAxisAngle(new T.Vector3(0, 1, 0), (-i * Math.PI) / 2),
   )
@@ -85,7 +85,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], ta
     h = canvas.clientHeight
     renderer.setSize(w, h, false)
   }
-  function draw(time: number, dt: number, survey: Survey) {
+  function draw(time: number, dt: number, survey: Survey | Simulation) {
     const rate = 1 - Math.exp(-dt * 9)
     angle += (goalAngle - angle) * rate
     const focusScale = Math.min(goalScale, w < 740 ? 1.41 : 1.69)
@@ -122,7 +122,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], ta
     lens.render(scene, camera, scale < 0.84 ? null : focus, px, dt)
     const queue = waiting.find(q => q.dir === focus)
     tail.hidden = true
-    if (queue?.tail) {
+    if (!simulation && queue?.tail) {
       const { dir, lane, turn } = queue.tail
       const path = routeFor(dir, lane, turn)
       const point = path.pose(path.stop - queue.m)

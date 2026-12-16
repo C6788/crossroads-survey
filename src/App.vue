@@ -13,13 +13,14 @@ async function toggleFull() {
 }
 </script>
 <template>
-  <div :class="{ shell: !$route.meta.standalone, 'home-shell': $route.path === '/' }">
+  <div :class="{ shell: !$route.meta.standalone, 'home-shell': $route.path === '/', 'control-shell': $route.path === '/control' }">
     <header v-if="!$route.meta.standalone" class="topbar card">
       <RouterLink class="brand" to="/">
         <i class="sprite traffic"></i>
         <div>
           <h1>十字路口交通调查</h1>
-          <small>公常路 × 光侨路 · {{ $route.path === '/' && isSunday ? '周日' : '周五' }} 17:00–18:00</small>
+          <small v-if="$route.path === '/control'">公常路 × 光侨路 · SUMO 仿真</small>
+          <small v-else>公常路 × 光侨路 · {{ $route.path === '/' && isSunday ? '周日' : '周五' }} 17:00–18:00</small>
         </div>
       </RouterLink>
       <div v-if="$route.path === '/'" class="day-switch" role="group" aria-label="回放日期">
@@ -29,6 +30,7 @@ async function toggleFull() {
       <nav aria-label="主导航">
         <RouterLink to="/">首页</RouterLink>
         <RouterLink to="/rounds">数据展示</RouterLink>
+        <RouterLink to="/control">智能配时</RouterLink>
         <RouterLink to="/analysis">成果分析</RouterLink>
       </nav>
       <div class="utilities">
@@ -43,7 +45,12 @@ async function toggleFull() {
     <RouterView v-slot="{ Component }">
       <KeepAlive include="Home"><component :is="Component" /></KeepAlive>
     </RouterView>
-    <Dialog v-if="help" title="使用说明" @close="help = false">
+    <Dialog v-if="help && $route.path === '/control'" title="智能配时怎么用" @close="help = false">
+      <p>选一条示例，点“首次调整”跳到两套方案开始分歧的时刻。暂停后切换“原方案”和“指令方案”，画面保留同一时间与视角。拖动画面旋转，滚轮缩放，点击进口看近景。</p>
+      <p>使用本机启动器时，可以输入新的目标。先点“解析”确认来向，再点“执行配时”。每条指令单独试算，结束后回到原控制器。</p>
+      <p>第五轮仿真从预热结束后计时。信号和指标来自 SUMO，车辆按逐秒轨迹映射到首页的路口模型。这个页面不使用周五、周日的调查时钟或行人回放。</p>
+    </Dialog>
+    <Dialog v-else-if="help" title="使用说明" @close="help = false">
       <p>
         滚动鼠标滚轮缩放，按住左键横向拖动来旋转路口。点击进口名称查看该方向的排队长度和车辆延误，按 Esc
         返回全景。
@@ -66,6 +73,16 @@ async function toggleFull() {
   </div>
 </template>
 <style scoped>
+.control-shell.shell { width: min(96vw, 1690px); padding-block: clamp(12px, 2.1vh, 24px); }
+@media (min-width: 741px) and (max-width: 970px) {
+  .topbar nav a { font-size: 13px; padding-inline: 0.5em; }
+  .home-shell .brand small { letter-spacing: 0; font-size: 10px; }
+  .home-shell .brand h1 { font-size: 17px; }
+  .home-shell .traffic { display: none; }
+}
+@media (max-width: 450px) {
+  .topbar nav a { font-size: 12px; padding-inline: 3px; }
+}
 .day-switch {
   display: flex;
   padding: 3px;
