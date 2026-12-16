@@ -8,7 +8,7 @@ import { extensions } from './extensions'
 import { routeFor } from './routes'
 import { approaches, edge, limit } from './lanes'
 import { bearings } from '../survey'
-import type { Direction } from '../survey/types'
+import type { Direction, Survey } from '../survey/types'
 
 export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], tail: HTMLElement) {
   const renderer = new T.WebGLRenderer({
@@ -85,7 +85,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], ta
     h = canvas.clientHeight
     renderer.setSize(w, h, false)
   }
-  function draw(time: number, dt: number) {
+  function draw(time: number, dt: number, survey: Survey) {
     const rate = 1 - Math.exp(-dt * 9)
     angle += (goalAngle - angle) * rate
     const focusScale = Math.min(goalScale, w < 740 ? 1.41 : 1.69)
@@ -118,7 +118,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], ta
       halfHeight = h / px / 2
     Object.assign(camera, { left: -halfWidth, right: halfWidth, top: halfHeight, bottom: -halfHeight })
     camera.updateProjectionMatrix()
-    const waiting = traffic(time, scale)
+    const waiting = traffic(time, scale, survey)
     lens.render(scene, camera, scale < 0.84 ? null : focus, px, dt)
     const queue = waiting.find(q => q.dir === focus)
     tail.hidden = true

@@ -1,6 +1,7 @@
 import { planPeople } from './people.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
+import { loadSunday } from './sunday.ts'
 import { loadFriday } from './friday.ts'
 import { fitSignals } from './phases.ts'
 import { planTrips, queueSample } from './replay.ts'
@@ -285,5 +286,7 @@ for (const v of trips.filter((v) => delta(v) > 10).sort((a, b) => delta(b) - del
 }
 console.log('过线误差 P95', round(percentile(errors, 0.95)), '队列平均绝对误差', round(queueError))
 mkdirSync('public/data', { recursive: true })
+const sunday = loadSunday()
 writeFileSync('public/data/survey.json', JSON.stringify(survey))
+writeFileSync('public/data/sunday.json', JSON.stringify(sunday))
 writeFileSync('survey/周五回放检验.md', out.join('\n') + '\n')

@@ -1,15 +1,20 @@
 import type * as T from 'three'
-import { survey } from '../survey'
+import type { PedTrip } from '../survey/types'
 import { pedestrian } from './models'
 
 const shirts = ['#f6b13b', '#c94733', '#f3eee2', '#3882ae', '#389675', '#6560a4', '#de7552']
 
 export function createWalkers(scene: T.Scene) {
   const pool = shirts.map(() => [] as ReturnType<typeof pedestrian>[])
-  const snapshots = Array.from({ length: 361 }, (_, k) =>
-    survey.people.filter((p) => p.start < k * 10 + 10 && p.end >= k * 10),
-  )
-  return (time: number) => {
+  const cache = new WeakMap<PedTrip[], PedTrip[][]>()
+  return (time: number, people: PedTrip[]) => {
+    let snapshots = cache.get(people)
+    if (!snapshots) {
+      snapshots = Array.from({ length: 361 }, (_, k) =>
+        people.filter((p) => p.start < k * 10 + 10 && p.end >= k * 10),
+      )
+      cache.set(people, snapshots)
+    }
     const used = shirts.map(() => 0)
     for (const trip of snapshots[Math.floor(time / 10)] ?? []) {
       if (time < trip.start || time >= trip.end) continue

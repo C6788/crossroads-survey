@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { survey, bearings } from '../survey'
+import { bearings, type Survey } from '../survey/types'
 import { queueAt, activeAt } from '../survey/motion'
 import { createFleet } from './flow'
 import { approaches } from './lanes'
@@ -66,11 +66,11 @@ export function addTraffic(scene: T.Scene) {
     }
   })
   const groups = arms.map((a) => a.arm)
-  return (time: number, scale: number) => {
-    const current = signal(time)
+  return (time: number, scale: number, survey: Survey) => {
+    const current = signal(survey, time)
     const trips = activeAt(survey, time)
     fleet.draw(trips, groups, time, scale)
-    walkers(time)
+    walkers(time, survey.people)
     arms.forEach(({ heads, pedestrian }, i) => {
       for (const set of heads) set(current.w.direction === bearings[i] ? current.light : 'red')
       for (const side of ['inbound', 'outbound'] as const) {

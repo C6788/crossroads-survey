@@ -11,7 +11,7 @@ import {
 import { controlled, deviation, makeSegments, mod, plans } from '../src/survey/signals.ts'
 import assert from 'node:assert/strict'
 
-function timeline(segments: Segment[]) {
+export function timeline(segments: Segment[]) {
   const windows: Window[] = []
   segments.forEach(({ from, until, cycle, offset, phases }, segment) => {
     let t = from - mod(from - offset, cycle)

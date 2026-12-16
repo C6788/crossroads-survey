@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { activeAt, position, queueAt, locate } from '../src/survey/motion.ts'
-import { order, inHour, percentile, type Survey } from '../src/survey/types.ts'
+import { activeAt, position, queueAt, locate, stoppedSeconds } from '../src/survey/motion.ts'
+import { order, inHour, lengths, percentile, type Survey } from '../src/survey/types.ts'
 import { approaches, limit, zebraOffset, zebraWidth } from '../src/scene/lanes.ts'
 import { pedestrianConflicts, southExitOccupancy } from './people.ts'
 import { plans, pedestrianLeft, walkRemaining, compliance } from '../src/survey/signals.ts'
@@ -166,3 +166,172 @@ for (let n = 3600; n >= 0; n -= 10) check(n)
 for (const t of [2443.9, 2444, 3010, 3009.9, 3599.99, 0]) check(t)
 assert.deepEqual(first, check(2113.9))
 console.log('回放核验通过 · 逐车记录、50 米行程、信号、交叉路径、361 个快照与跨片段跳转')
+
+// Sunday is a separate replay: keep fitted vehicles out of the observed sample.
+const sun: import('../src/survey/types.ts').SundaySurvey = JSON.parse(
+  readFileSync('public/data/sunday.json', 'utf8'),
+)
+assert.deepEqual(
+  sun.blocks.map((b) => [b.from, b.until]),
+  [
+    [0, 766],
+    [1200, 2171],
+    [2400, 3361],
+  ],
+)
+assert.deepEqual(
+  sun.blocks.map((b) => sun.rows.filter((r) => r.time >= b.from && r.time < b.until).length),
+  [768, 850, 518],
+)
+assert.deepEqual(
+  order.map((d) => sun.rows.filter((r) => r.dir === d).length),
+  [515, 754, 520, 347],
+)
+assert.equal(sun.manual.length + sun.queues.length, 0)
+assert(sun.rows.every((r) => r.status === '驶入'))
+assert(Object.keys(sun.raw).every((f) => f.startsWith('周日12-06/')))
+assert.deepEqual(
+  sun.blocks.map((b) => sun.segments[locate(b.from, sun.windows, sun.segments).w.segment].cycle),
+  [165, 165, 180],
+)
+assert(sun.windows.every((w, i) => w.direction === order[i % 4]))
+assert.equal(sun.estimated.length, 650)
+const observed = sun.trips.filter((t) => !t.id.startsWith('fit/'))
+const errors = observed.map((t) => Math.abs(t.target - t.cross))
+assert(percentile(errors, 0.5) < 0.5 && percentile(errors, 0.95) < 20)
+console.log(
+  '周日视频过线绝对误差（秒）',
+  [0.5, 0.95, 1].map((q) => percentile(errors, q).toFixed(2)),
+)
+assert(
+  sun.estimated.every(
+    (r) => r.status === '推算' && !sun.blocks.some((b) => r.time >= b.from && r.time < b.until),
+  ),
+)
+for (const [i, b] of sun.blocks.entries())
+  assert(sun.estimated.some((r) => r.time >= b.until && r.time < (sun.blocks[i + 1]?.from ?? 3600)))
+const replayRows = [...sun.rows, ...sun.estimated]
+const byId = new Map(replayRows.map((r) => [r.id, r]))
+assert.equal(byId.size, replayRows.length)
+assert.equal(sun.trips.length, byId.size)
+assert.equal(new Set(sun.trips.map((t) => t.id)).size, byId.size)
+for (const trip of sun.trips) {
+  const source = byId.get(trip.id)!
+  assert.equal(trip.target, source.time)
+  assert.equal(trip.dir, source.dir)
+  if (source.turn) assert.equal(trip.turn, source.turn)
+  if (source.travel != null) assert.equal(trip.duration, source.travel)
+  const { w, light } = locate(trip.cross, sun.windows, sun.segments)
+  assert(trip.turn === '右转' || (w.direction === trip.dir && light !== 'red'))
+  assert(inHour(trip.cross) && trip.simTravel > 0)
+  assert(Math.abs(position(trip, trip.cross).d) < 0.1)
+  assert(activeAt(sun, trip.cross).includes(trip))
+}
+for (let t = 0; t < 3600; t++) {
+  const { w, left, light } = locate(t, sun.windows, sun.segments)
+  assert(left > 0 && w.start <= t && t < w.end)
+  if (light !== 'red' && w.direction === 'S') assert.equal(walkRemaining(sun, t, 'S', false), 0)
+  if (light !== 'red' && (w.direction === 'E' || w.direction === 'N'))
+    assert.equal(walkRemaining(sun, t, 'S', true), 0)
+}
+for (const t of [0, 765.9, 766, 1200, 2171, 2400, 3361, 3599.9, 3600]) {
+  const cars = activeAt(sun, t)
+  assert.deepEqual(
+    cars.map((v) => v.id),
+    sun.trips.filter((v) => v.start <= t && v.end >= t).map((v) => v.id),
+  )
+  assert(queueAt(cars, t).every((q) => q.present >= 0 && q.m >= 0 && q.m <= 200))
+}
+// Test the trajectories users see, including interpolated positions between keyframes.
+const laneTrips = new Map<string, typeof sun.trips>()
+for (const car of sun.trips) {
+  const road = approaches.find((r) => r.direction === car.dir)!
+  const lane = road.lanes[car.lane]
+  if (car.turn === '右转') assert.equal(car.lane, road.lanes.length)
+  else if (car.turn === '掉头') assert.equal(car.lane, 0)
+  else assert(lane && lane.marking !== (car.turn === '直行' ? 'left' : 'straight'))
+  const key = car.dir + car.lane
+  if (!laneTrips.has(key)) laneTrips.set(key, [])
+  laneTrips.get(key)!.push(car)
+  for (let i = 2; i < car.points.length; i += 2) {
+    assert(car.points[i] > car.points[i - 2] && car.points[i + 1] >= car.points[i - 1], car.id)
+  }
+}
+let clearGreen = 0,
+  heads = 0,
+  minGap = Infinity
+for (const cars of laneTrips.values()) {
+  cars.sort((a, b) => a.cross - b.cross)
+  for (const [i, car] of cars.entries()) {
+    const prev = cars[i - 1]
+    const up = car.cross - car.simTravel
+    const { w } = locate(up, sun.windows, sun.segments)
+    const clear =
+      car.turn === '直行' &&
+      up >= 0 &&
+      w.direction === car.dir &&
+      car.cross <= Math.min(w.start + w.green, w.end) &&
+      (!prev || prev.cross <= up - 3)
+    if (clear) clearGreen++
+    let low = Infinity,
+      high = 0
+    for (let tick = Math.ceil(Math.max(0, car.start) * 10); tick < car.cross * 10; tick++) {
+      const t = tick / 10
+      const { d, speed } = position(car, t)
+      if (d < -200) continue
+      if (clear && d >= -50) {
+        low = Math.min(low, speed)
+        high = Math.max(high, speed)
+      }
+      if (prev && t <= prev.end) {
+        const gap = position(prev, t).d - lengths[prev.body] - d
+        minGap = Math.min(minGap, gap)
+        // The follower must still be behind the leader's rear as it was 1.2 s ago.
+        assert(position(prev, t - 1.2).d - lengths[prev.body] - d >= 1.49, car.id)
+      }
+      if (
+        car.turn === '右转' ||
+        speed >= 0.01 ||
+        position(car, t - 1).speed >= 0.1 ||
+        position(car, t + 1).speed >= 0.1
+      )
+        continue
+      if (!prev || prev.cross < t) {
+        assert(-d >= 0.8 && -d <= 1.5, '首车停车距离 ' + car.id)
+        heads++
+      } else if (position(prev, t).speed < 0.01) {
+        const gap = position(prev, t).d - lengths[prev.body] - d
+        assert(gap >= 1.5 && gap <= 2, '停车净距 ' + car.id)
+      }
+    }
+    if (clear) assert(low > 5 && high - low < 1.2, '绿灯空道减速 ' + car.id)
+  }
+}
+assert(clearGreen > 100 && heads > 0 && minGap >= 1.5)
+console.log('周日全程绿灯且前方畅通', clearGreen, '辆，最小净距', minGap.toFixed(2), '米')
+const southQueues = [2, 3, 4].map(
+  (lane) =>
+    activeAt(sun, 2801).filter(
+      (v) => v.dir === 'S' && v.lane === lane && v.cross > 2801 && position(v, 2801).speed < 0.5,
+    ).length,
+)
+assert(Math.min(...southQueues) > 0 && Math.max(...southQueues) - Math.min(...southQueues) <= 3)
+console.log('17:46:41 南进口直行三车道', southQueues)
+for (const id of ['DJI_0010.MOV/12645/arm3', 'DJI_0010.MOV/19600/arm1']) {
+  const car = sun.trips.find((v) => v.id === id)!
+  assert.equal(car.turn, '直行')
+  assert.equal(stoppedSeconds(car), 0)
+}
+assert.equal(stoppedSeconds({ ...sun.trips[0], points: [-5, -5, 2, -5, 3, -1, 7, -1, 8, 1] }), 6)
+assert(sun.yields.length > 0 && sun.yields.every((e) => e.walkers.length > 0))
+assert(sun.yields.every((e) => sun.trips.some((t) => t.id === e.id && t.turn === '右转' && e.end <= t.cross)))
+assert.deepEqual(conflicts(sun), [])
+assert.deepEqual(pedestrianConflicts(sun), [])
+console.log(
+  '周日回放核验通过 · 视频驶入',
+  sun.rows.length,
+  '推算',
+  sun.estimated.length,
+  '动画',
+  sun.trips.length,
+)

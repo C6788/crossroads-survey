@@ -91,17 +91,20 @@ export function makeSegments(change: number, cut: number): Segment[] {
   return ends.map((until, i) => {
     const plan = Math.min(i, 2),
       shift = i === 3 ? -41 : 54
-    const { motor, cycle, green, red } = plans[plan]
-    return {
-      plan,
-      shift,
-      from: ends[i - 1] ?? 0,
-      until,
-      cycle,
-      offset: mod(motor + shift, cycle),
-      phases: order.map((direction, j) => ({ direction, green: green[j], yellow: 3, allRed: red[j] })),
-    }
+    return makeSegment(plan, shift, ends[i - 1] ?? 0, until)
   })
+}
+export function makeSegment(plan: number, shift: number, from: number, until: number): Segment {
+  const { motor, cycle, green, red } = plans[plan]
+  return {
+    plan,
+    shift,
+    from,
+    until,
+    cycle,
+    offset: mod(motor + shift, cycle),
+    phases: order.map((direction, j) => ({ direction, green: green[j], yellow: 3, allRed: red[j] })),
+  }
 }
 export function pedestrianLeft(s: Segment, t: number, d: Direction, out: boolean) {
   const p = plans[s.plan]

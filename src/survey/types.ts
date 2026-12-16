@@ -139,3 +139,8 @@ export function percentile(data: number[], q: number) {
 }
 export const mean = (a: number[]) => (a.length ? a.reduce((s, n) => s + n, 0) / a.length : NaN)
 export const round = (x: number) => Math.round(x * 100) / 100
+
+export interface SundaySurvey extends Survey {
+  blocks: { name: string; from: number; until: number }[]
+  estimated: Observation[]
+}

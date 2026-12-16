@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, shallowRef, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
+import { ref, computed, watch, shallowRef, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Plus,
@@ -14,14 +14,12 @@ import {
   Scan,
   SkipBack,
 } from 'lucide-vue-next'
+import SundayInfo from '../components/SundayInfo.vue'
+import { homeReplay as survey, isSunday, sundayReplay } from '../survey/homeReplay'
 import { createStage } from '../scene/stage'
 import { approaches } from '../scene/lanes'
 import { signal, lightNames, waitFor } from '../scene/timing'
 import {
-  survey,
-  rows,
-  manual,
-  queues,
   summarize,
   clock,
   names,
@@ -34,7 +32,7 @@ import {
   type Direction,
 } from '../survey'
 import { plans } from '../survey/signals'
-import { queueAt } from '../survey/motion'
+import { queueAt, stoppedSeconds } from '../survey/motion'
 const canvas = ref<HTMLCanvasElement>(),
   labels = ref<HTMLElement>(),
   tail = ref<HTMLElement>()
@@ -45,26 +43,56 @@ const playing = ref(true),
   unavailable = ref(false)
 const selected = ref<Direction | null>(null)
 const yielding = computed(() =>
-  survey.yields.find((e) => e.walkers.length && e.start <= now.value && e.end > now.value),
+  survey.value.yields.find((e) => e.walkers.length && e.start <= now.value && e.end > now.value),
 )
-const phase = computed(() => signal(now.value))
+const phase = computed(() => signal(survey.value, now.value))
 const status = shallowRef(queueAt([], 0))
 const visible = computed(() => selected.value || live.value)
 const obs = computed(() =>
-  rows.filter((v) => v.time <= now.value && (!selected.value || selected.value === v.dir)),
+  survey.value.rows.filter((v) => v.time <= now.value && (!selected.value || selected.value === v.dir)),
 )
 const stats = computed(() => summarize(obs.value))
-const lastMinute = computed(() => obs.value.filter((r) => r.time > now.value - 60).length)
+const infoOpen = ref(false)
+const block = computed(() =>
+  sundayReplay.value?.blocks.find((b) => now.value >= b.from && now.value < b.until),
+)
+const estimated = computed(
+  () =>
+    sundayReplay.value?.estimated.filter(
+      (r) => r.time <= now.value && (!selected.value || selected.value === r.dir),
+    ) ?? [],
+)
+const lastMinute = computed(
+  () => [...obs.value, ...estimated.value].filter((r) => r.time > now.value - 60).length,
+)
+const density = computed(() => {
+  const roads = approaches.filter((r) => !selected.value || r.direction === selected.value)
+  const count = status.value
+    .filter((q) => !selected.value || q.dir === selected.value)
+    .reduce((n, q) => n + q.present, 0)
+  return count / (0.2 * roads.reduce((n, r) => n + r.inbound, 0))
+})
+const stops = computed(() =>
+  (sundayReplay.value?.trips ?? []).map((trip) => ({
+    dir: trip.dir,
+    cross: trip.cross,
+    seconds: stoppedSeconds(trip),
+  })),
+)
+const stopDelay = computed(() =>
+  mean(stops.value.filter((v) => v.cross <= now.value && (!selected.value || selected.value === v.dir))
+    .map((v) => v.seconds)),
+)
 const road = computed(() => approaches.find((r) => r.direction === selected.value))
 const current = computed(() => status.value.find((q) => q.dir === selected.value))
 const reference = computed(
   () =>
-    queues
+    survey.value.queues
       .filter((q) => q.dir === selected.value && q.aligned !== null)
       .sort((a, b) => Math.abs(a.aligned! - now.value) - Math.abs(b.aligned! - now.value))[0],
 )
 const sample = computed(() =>
-  manual.filter(
+  survey.value.manual.filter(
     (v) => inHour(v.time) && v.time <= now.value && (!selected.value || v.dir === selected.value),
   ),
 )
@@ -72,7 +100,7 @@ const countdown = computed(() => {
   const p = phase.value,
     d = selected.value
   if ((d && d !== p.w.direction) || (p.light === 'red' && d)) {
-    const n = waitFor(d!, now.value)
+    const n = waitFor(survey.value, d!, now.value)
     return '红灯' + (Number.isFinite(n) ? ' ' + Math.ceil(n) + ' s' : '')
   }
   return lightNames[p.light] + ' ' + p.left + ' s'
@@ -85,10 +113,19 @@ let raf = 0,
   elapsed = 0,
   lastX = 0,
   painted = -1
+watch(isSunday, () => {
+  painted = -1
+  infoOpen.value = false
+  previous = performance.now()
+})
 function seek(t: number) {
   if (!Number.isFinite(t)) return
   playing.value = false
   now.value = elapsed = Math.min(3600, Math.max(0, t))
+}
+function jumpToBlock(t: number) {
+  infoOpen.value = false
+  seek(t)
 }
 function setClock(e: Event) {
   const f = e.target as HTMLInputElement
@@ -115,7 +152,7 @@ function frame(stamp: number) {
     elapsed = Math.min(3600, elapsed + dt * speed.value)
     if (elapsed === 3600) playing.value = false
   }
-  const next = stage?.draw(elapsed, Math.min(0.12, dt))
+  const next = stage?.draw(elapsed, Math.min(0.12, dt), survey.value)
   if (
     visible.value
       ? Math.abs(elapsed - painted) >= 0.2
@@ -166,6 +203,7 @@ onMounted(() => {
 })
 onActivated(() => {
   if (route.query.t != null) {
+    isSunday.value = false
     seek(Number(route.query.t))
     router.replace({ path: '/' })
   }
@@ -198,6 +236,12 @@ onBeforeUnmount(() => {
         >查看调查数据</RouterLink
       >
     </div>
+    <SundayInfo
+      v-if="infoOpen && sundayReplay"
+      :data="sundayReplay"
+      @close="infoOpen = false"
+      @jump="jumpToBlock"
+    />
     <div ref="tail" class="tail" hidden></div>
     <div ref="labels" v-show="!visible && !unavailable">
       <button
@@ -218,7 +262,10 @@ onBeforeUnmount(() => {
             <i v-for="q in status" :key="q.dir" :style="{ height: Math.max(6, q.m / 2) + '%' }"></i>
           </div>
         </button>
-        <RouterLink class="widget methods-link" to="/data?methods=1"
+        <button v-if="isSunday" class="widget methods-link" @click="infoOpen = true">
+          <BookOpen class="small-icon" />周日拟合说明
+        </button>
+        <RouterLink v-else class="widget methods-link" to="/data?methods=1"
           ><BookOpen class="small-icon" />调查方法总览</RouterLink
         >
       </template>
@@ -237,12 +284,16 @@ onBeforeUnmount(() => {
         </div>
         <div class="summary">
           <div>
-            累计驶入<strong>{{ stats.volume }} <small>辆</small></strong>
+            累计驶入{{ isSunday ? ' · 含推算' : ''
+            }}<strong>{{ stats.volume + estimated.length }} <small>辆</small></strong>
           </div>
           <div>
-            近 60 秒<strong>{{ lastMinute }} <small>辆</small></strong>
+            近 60 秒{{ isSunday ? ' · 含推算' : '' }}<strong>{{ lastMinute }} <small>辆</small></strong>
           </div>
         </div>
+        <p v-if="isSunday" class="split-count">
+          <span>视频记录 {{ stats.volume }} 辆</span><span>空档推算 {{ estimated.length }} 辆</span>
+        </p>
         <div class="heading">
           <h3>车队模拟 · 停止线至队尾</h3>
           <button v-if="selected" class="link" @click="stage?.queueView()">查看队尾</button>
@@ -255,7 +306,16 @@ onBeforeUnmount(() => {
         <div class="scale">
           <span v-for="m in [0, 50, 100, 150, 200]" :key="m">{{ m }} m</span>
         </div>
-        <p v-if="selected === 'S'">南进口直行与左转命中 66/100。南侧行人灯已按复核方向显示，行人等车辆驶离后再过街。</p>
+        <div v-if="isSunday" class="pair">
+          <span>模拟密度 · 上游 200 m</span><b>{{ fmt(density, 1) }} 辆/km/车道</b>
+        </div>
+        <div v-if="isSunday" class="pair">
+          <span>模拟平均停车延误 · 已过线</span>
+          <b>{{ Number.isFinite(stopDelay) ? fmt(stopDelay, 1) + ' s' : '暂无过线车辆' }}</b>
+        </div>
+        <p v-if="!isSunday && selected === 'S'">
+          南进口直行与左转命中 66/100。南侧行人灯已按复核方向显示，行人等车辆驶离后再过街。
+        </p>
         <p v-if="selected && reference">
           人工记录 · 第 {{ reference.index }} 周期
           {{ reference.time == null ? '（时刻推算）' : clock(reference.time) }} · {{ reference.max }} m
@@ -263,14 +323,14 @@ onBeforeUnmount(() => {
         <p v-if="current">
           模拟直行 / 左转 / 右转 · {{ current.byTurn.map((n) => fmt(n, 1)).join(' / ') }} m
         </p>
-        <h3>已完成调查样本</h3>
+        <h3>{{ isSunday ? '视频调查样本 · 不含推算' : '已完成调查样本' }}</h3>
         <div class="pair">
           <span>区间车速 · {{ stats.n }} 辆</span><b>{{ fmt(stats.speed) }} km/h</b>
         </div>
         <div class="pair">
           <span>视频平均延误</span><b>{{ fmt(stats.delay) }} s</b>
         </div>
-        <div class="pair">
+        <div v-if="!isSunday" class="pair">
           <span>人工平均延误 · {{ sample.length }} 辆</span
           ><b>{{ fmt(mean(sample.map((v) => v.delay))) }} s</b>
         </div>
@@ -285,7 +345,10 @@ onBeforeUnmount(() => {
         <p>
           <span v-for="(m, i) in [...moves, '未知']" :key="m">{{ m }} {{ stats.turns[i] }}　</span>
         </p>
-        <RouterLink class="primary" :to="{ path: '/data', query: { approach: selected || undefined } }"
+        <button v-if="isSunday" class="primary" @click="infoOpen = true">
+          周日拟合说明与原表<ArrowRight />
+        </button>
+        <RouterLink v-else class="primary" :to="{ path: '/data', query: { approach: selected || undefined } }"
           >查看调查记录<ArrowRight
         /></RouterLink>
       </aside>
@@ -304,8 +367,17 @@ onBeforeUnmount(() => {
           }}</strong>
           <div>
             <i class="lamp" :class="phase.light"></i>
-            <span v-if="yielding">{{ names[yielding.dir][0] }}侧右转礼让 · 模拟</span>
-
+            <span v-if="isSunday" :class="{ inferred: !block }">
+              {{ block ? block.name + ' 视频拟合' : now === 3600 ? '周日拟合' : '空档推算' }} ·
+              {{
+                yielding
+                  ? names[yielding.dir][0] + '侧礼让'
+                  : !block
+                    ? '模拟配时'
+                    : survey.segments[phase.w.segment].cycle + ' s'
+              }}
+            </span>
+            <span v-else-if="yielding">{{ names[yielding.dir][0] }}侧右转礼让 · 模拟</span>
             <span v-else
               >{{ plans[survey.segments[phase.w.segment].plan].name }}推算 ·
               {{ survey.segments[phase.w.segment].cycle + ' s' }}</span
@@ -333,7 +405,20 @@ onBeforeUnmount(() => {
             step=".1"
             @input="seek(Number(($event.target as HTMLInputElement).value))"
           />
+          <div class="bands" v-if="sundayReplay">
+            <button
+              v-for="b in sundayReplay.blocks"
+              :key="b.name"
+              :title="b.name + ' · ' + clock(b.from) + ' 至 ' + clock(b.until - 1) + ' 视频拟合'"
+              :class="{ active: block === b }"
+              :style="{ left: b.from / 36 + '%', width: (b.until - b.from) / 36 + '%' }"
+              @click="seek(b.from)"
+            >
+              {{ b.name }}
+            </button>
+          </div>
           <button
+            v-else
             title="17:50:10 · 切换到 L5B"
             :style="{ left: survey.cut / 36 + '%' }"
             @click="seek(survey.cut)"
@@ -668,14 +753,14 @@ canvas:active {
   cursor: pointer;
   margin: 0;
 }
-.track button {
+.track > button {
   position: absolute;
   top: 100%;
   font-size: 10px;
   color: #0b70b3;
   transform: translateX(-50%);
 }
-.track button:before {
+.track > button:before {
   content: '';
   background: #1581ce;
   position: absolute;
@@ -795,6 +880,58 @@ canvas:active {
   }
   .widget.live {
     display: flex;
+  }
+}
+.bands {
+  position: absolute;
+  inset: calc(100% + 2px) 0 auto;
+  height: 4px;
+  background: #efb967;
+  border-radius: 4px;
+}
+.bands button {
+  position: absolute;
+  align-items: flex-start;
+  border-top: 4px solid #87c9f2;
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 650;
+  height: 17px;
+  color: #32688b;
+}
+.bands .active,
+.bands button:hover {
+  color: #075a94;
+  border-color: #138dda;
+}
+.split-count {
+  display: flex;
+  justify-content: space-around;
+}
+.split-count span:first-child {
+  color: #1568a0;
+}
+.split-count span:last-child,
+.inferred {
+  color: #915812;
+}
+@media (max-width: 380px) {
+  .playback {
+    width: calc(100% - 16px);
+    left: 8px;
+    padding-inline: 5px;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  }
+  .playback .icon-btn {
+    width: 1.95em;
+  }
+  .playback select {
+    padding-inline: 0.18em;
+  }
+  .phase-info > div {
+    font-size: 0.84em;
+    gap: 0.25em;
+    white-space: normal;
   }
 }
 </style>

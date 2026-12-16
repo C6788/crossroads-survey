@@ -17,12 +17,12 @@ import {
 } from '../src/survey/types.ts'
 import { locate, position, queueAt, activeAt } from '../src/survey/motion.ts'
 
-function randomFor(id: string) {
+export function randomFor(id: string) {
   let s = 139
   for (const x of id) s = (s * 31 + x.charCodeAt(0)) % 2147483647
   return () => (s = (s * 16807) % 2147483647) / 2147483647
 }
-function model(r: Observation, turn: Turn, random: number): Body {
+export function model(r: Observation, turn: Turn, random: number): Body {
   switch (r.cls) {
     case '公交车':
       return 'bus'
@@ -41,14 +41,14 @@ function model(r: Observation, turn: Turn, random: number): Body {
   }
 }
 const clamp = (x: number, l: number, h: number) => Math.min(h, Math.max(l, x))
-function pool(rows: Observation[], r: Observation) {
+export function pool(rows: Observation[], r: Observation) {
   for (const radius of [150, 450]) {
     const local = rows.filter((o) => Math.abs(o.time - r.time) <= radius && o.cls === r.cls)
     if (local.length >= 5) return local
   }
   return rows
 }
-function draw<T>(a: T[], random: () => number) {
+export function draw<T>(a: T[], random: () => number) {
   return a[Math.floor(random() * a.length)]
 }
 type Slot = { from: number; to: number; queue: (number | null)[] }
@@ -71,8 +71,8 @@ function service(s: Survey, dir: Direction, tuning: Map<number, number>) {
   const road = approaches[bearings.indexOf(dir)],
     windows = slots(s, dir)
   const rows = s.rows.filter((v) => v.dir === dir),
-    turns = rows.filter((r) => r.turn),
-    speeds = rows.filter((r) => r.travel)
+    turns = rows.filter((r) => r.turn && r.status === '驶入'),
+    speeds = rows.filter((r) => r.travel && r.status === '驶入')
   const lanes = Array.from({ length: road.lanes.length + 1 }, () => [] as Trip[])
   const estimated = new Set<string>()
   // Manual samples constrain only missing main-road durations, never measured observations.
@@ -410,6 +410,7 @@ function calibrate(s: Survey) {
   for (const dir of bearings) {
     const scores = new Map<number, number>()
     const qs = s.queues.filter((q) => q.dir === dir && q.aligned != null)
+    if (!qs.length) continue
     const known = new Set(s.rows.filter((r) => r.travel).map((r) => r.id))
     for (const weight of [0, -1.2, 0.7, 1.5, 2, 3, 4, 5.5, 8]) {
       const cars = schedule(s, dir, new Map(qs.map((q) => [q.aligned!, weight])))
@@ -444,6 +445,7 @@ function calibrate(s: Survey) {
   for (const dir of bearings) {
     const qs = s.queues.filter((q) => q.dir === dir && q.aligned != null)
     const scores = new Map<number, number>()
+    if (!qs.length) continue
     for (const gap of [0, -0.45, 0.45, -1, 1, -2, 2]) {
       const cars = schedule(s, dir, tuning, new Map(), new Map(qs.map((q) => [q.aligned!, gap])))
       cars.forEach(smooth)
@@ -471,13 +473,16 @@ function calibrate(s: Survey) {
   }
   return { tuning, adjustments }
 }
-export function planTrips(s: Survey, shifts = new Map<string, number>(), pass = 0, config = calibrate(s)) {
-  s.trips = bearings.flatMap((dir) => schedule(s, dir, config.tuning, shifts, config.adjustments))
-  s.trips.forEach(smooth)
+export function indexTrips(s: Survey) {
   s.trips.sort((a, b) => a.start - b.start)
   s.snapshots = Array.from({ length: 361 }, (_, i) =>
     s.trips.flatMap((r, j) => (r.start < (i + 1) * 10 && r.end >= i * 10 ? [j] : [])),
   )
+}
+export function planTrips(s: Survey, shifts = new Map<string, number>(), pass = 0, config = calibrate(s)) {
+  s.trips = bearings.flatMap((dir) => schedule(s, dir, config.tuning, shifts, config.adjustments))
+  s.trips.forEach(smooth)
+  indexTrips(s)
   const blocked = conflicts(s)
   if (blocked.length && pass < 18) {
     for (const [, later] of blocked) shifts.set(later.id, (shifts.get(later.id) ?? 0) + 1.7)
