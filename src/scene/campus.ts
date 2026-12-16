@@ -1,3 +1,4 @@
+import {random,integer,unit} from './peopleRandom'
 import { CubicBezierCurve, MathUtils, QuadraticBezierCurve, Vector2 } from 'three'
 import { approaches, edge } from './lanes'
 import { bend, radius, slipWidth } from './slip'
@@ -61,7 +62,7 @@ function joinSidewalk(curve: Vector2[]) {
 const west = new QuadraticBezierCurve(vec(-46, 25), vec(-24, 24), vec(-24, 52)).getPoints(64).map(onMap)
 const diagonal = joinSidewalk(Array.from({ length: 21 }, (_, i) => vec(-20 - i / 2, 20 + i / 2)))
 const westFork = closest(west, diagonal[diagonal.length - 1])
-const north = new CubicBezierCurve(vec(-27, -14), vec(-24, -30), vec(-38, -30), vec(-35, -52))
+const north = new CubicBezierCurve(vec(-27, -14), vec(-24, -30), vec(-31, -30), vec(-28, -52))
 const south = new CubicBezierCurve(vec(29, 15), vec(24, 28), vec(34, 32), vec(29, 52)).getPoints(64)
 const southBranch = new CubicBezierCurve(vec(15, 26), vec(25, 26), vec(26, 26), vec(29, 31))
 const southFork = closest(south.map(onMap), world([29, 31]))
@@ -100,19 +101,19 @@ export function createParkRoutes() {
     const leftCount = [...occupied].filter((slot) => slot < 3).length
     const rightCount = occupied.size - leftCount
     const choices = free.filter((slot) => leftCount === rightCount || (slot < 3) === (leftCount < rightCount))
-    const slot = choices[MathUtils.randInt(0, choices.length - 1)]
+    const slot = choices[integer(0, choices.length - 1)]
     occupied.add(slot)
     const left = slot < 3
     const spot = world([
-      (left ? 27 : 37.4) + MathUtils.randFloat(-1.4, 1.4),
-      -35 + (slot % 3) * 3.75 + MathUtils.randFloat(-0.65, 0.65),
+      (left ? 27 : 37.4) + random(-1.4, 1.4),
+      -35 + (slot % 3) * 3.75 + random(-0.65, 0.65),
     ])
     const hoop = world([left ? hoops[0] + 0.37 : hoops[1] - 0.37, -31.25])
-    const interval = MathUtils.randFloat(3.2, 4.6)
+    const interval = random(3.2, 4.6)
     const shoot: Activity = {
       kind: 'shoot', yaw: Math.atan2(hoop.x - spot.x, hoop.z - spot.z),
       range: Math.hypot(hoop.x - spot.x, hoop.z - spot.z),
-      seconds: interval * MathUtils.randInt(4, 9), interval,
+      seconds: interval * integer(4, 9), interval,
     }
     return [
       courtEntry,
@@ -123,7 +124,7 @@ export function createParkRoutes() {
   }
   return (corner: number, entering: boolean): ParkPoint[] => {
     const options = trails[corner]
-    const { spine, stops } = options[MathUtils.randInt(0, options.length - 1)]
+    const { spine, stops } = options[integer(0, options.length - 1)]
     // Keep people walking opposite ways on opposite sides of the paved path.
     const offset = entering ? -0.42 : 0.42
     const path: ParkPoint[] = spine.map((p, i) => {
@@ -135,9 +136,9 @@ export function createParkRoutes() {
     })
     for (const stop of stops) {
       path[stop.index].visit = () => {
-        if (seats.has(stop.bench) || Math.random() > 0.52) return
+        if (seats.has(stop.bench) || unit() > 0.52) return
         seats.add(stop.bench)
-        const activity: Activity = { kind: 'sit', seconds: MathUtils.randFloat(7, 21), yaw: stop.yaw }
+        const activity: Activity = { kind: 'sit', seconds: random(7, 21), yaw: stop.yaw }
         return [
           stop.front,
           { ...stop.seat, activity },
@@ -146,7 +147,7 @@ export function createParkRoutes() {
         ]
       }
     }
-    if (corner === 2) path[courtStop].visit = () => Math.random() < 0.9 ? play() : undefined
+    if (corner === 2) path[courtStop].visit = () => unit() < 0.9 ? play() : undefined
     return entering ? path.reverse() : path
   }
 }

@@ -106,9 +106,9 @@ export function scenery() {
   }
   // North and south campus greens.
   for (const [x, z, h] of [
-    [-41, -41, 5.6],
-    [-41, -34, 4.7],
-    [-39, -29, 3.4],
+    [-42, -43, 5.6],
+    [-42.6, -35, 4.7],
+    [-41, -21, 3.4],
     [-23, -42, 6],
     [-22, -26, 4],
     [-24, -33, 3],
@@ -142,12 +142,9 @@ export function scenery() {
       sin = Math.round(Math.sin((Math.PI * i) / 2))
     const local = (x: number, z: number) => [x * cos - z * sin, x * sin + z * cos] as const
     const road = approaches[i]
-    if (road.inboundStart + road.throughStart > 2) {
-      const middle = (road.inboundStart - road.throughStart) / 2
-      for (let s = road.stop + 2; s < edge - 1; s += 1.65) {
-        const [mx, mz] = local(-s, middle)
-        model.add(mx, 0.36, mz, 1.85, 0.9, 1.85, greens[Math.floor(s) % 4], s, crown)
-      }
+    for (let s = road.stop + 2; s < edge - 1; s += 1.65) {
+      const [mx, mz] = local(-s, road.medianCenter)
+      model.add(mx, 0.36, mz, 1.85, 0.9, 1.85, greens[Math.floor(s) % 4], s, crown)
     }
     const [x, z] = local(19, 13.35)
     add(x, 2.42, z, 0.17, 4.84, 0.17, '#46505a')

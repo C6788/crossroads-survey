@@ -1,13 +1,12 @@
 import * as T from 'three'
-import { phaseIndex } from '../survey'
-import { createFleet, createFlow } from './flow'
-import { approaches, edge, laneWidth, zebraOffset, zebraWidth, type Approach, type Lane } from './lanes'
+import { survey, bearings, lengths } from '../survey'
+import { queueAt, activeAt } from '../survey/motion'
+import { createFleet } from './flow'
+import { approaches } from './lanes'
 import { addPedestrianSignals } from './pedestrianSignals'
-import { arcLength, bend, giveWay, slipCrossing, slipPose } from './slip'
-import { demoCycle, demoPhases, signal } from './timing'
 import { createWalkers } from './walkers'
-import type { VehicleType } from './vehicles'
-
+import { signal, waitFor } from './timing'
+import { seedPeople } from './peopleRandom'
 const activeColors = { red: '#ff392b', amber: '#ffc028', green: '#19f786' }
 type Light = keyof typeof activeColors
 
@@ -41,51 +40,10 @@ function signalHead(parent: T.Group, x: number, z: number) {
   }
 }
 
-function mainRoute(road: Approach, lane: Lane, movement: 'left' | 'straight') {
-  // Concentric turns end tangent to separate receiving lanes. Progress is
-  // arc length, so spacing and speed also hold through the bend.
-  const cz = -road.halfWidth - 1.8
-  const r = lane.center - cz
-  const cx = lane.leftExit - r
-  const turnLength = (r * Math.PI) / 2
-  function pose(x: number) {
-    const distance = x - cx
-    if (movement === 'straight' || distance <= 0) return { x, z: lane.center, angle: 0 }
-    if (distance >= turnLength) return { x: lane.leftExit, z: cz - (distance - turnLength), angle: Math.PI / 2 }
-    const angle = distance / r
-    return { x: cx + r * Math.sin(angle), z: cz + r * Math.cos(angle), angle }
-  }
-  return {
-    name: movement + '-' + (lane.index + 1),
-    movement,
-    outer: lane.index === road.lanes.length - 1,
-    entry: -edge,
-    stop: -road.stop - 0.5,
-    finish: movement === 'left' ? cx + turnLength + cz + edge : edge,
-    bendEnd: cx + turnLength,
-    pose,
-  } as const
-}
-
-function rightRoute(road: Approach) {
-  return {
-    name: 'right-turn',
-    movement: 'right',
-    outer: true,
-    entry: bend + road.dx - edge,
-    stop: giveWay - 0.5,
-    finish: arcLength + edge - road.dz - bend,
-    bendEnd: arcLength,
-    pose(distance: number) {
-      const { x, z, angle } = slipPose(distance)
-      return { x: x - road.dx, z: z + road.dz, angle: -angle }
-    },
-  } as const
-}
-
 export function addTraffic(scene: T.Scene) {
   const fleet = createFleet()
-  const walkers = createWalkers(scene)
+  seedPeople(117)
+  let walkers = createWalkers(scene)
   const arms = approaches.map((road, i) => {
     const arm = new T.Group()
     arm.name = road.direction
@@ -93,8 +51,8 @@ export function addTraffic(scene: T.Scene) {
     scene.add(arm)
     const mastX = 19 + road.dx
     const pole = 13.35 + road.dz
-    const leftZ = road.inboundStart + (road.left * laneWidth) / 2
-    const straightZ = road.throughStart + (road.straight * laneWidth) / 2
+    const leftZ = road.inboundStart + (road.left * road.laneWidth) / 2
+    const straightZ = road.throughStart + (road.straight * road.laneWidth) / 2
     const end = leftZ - 1.8
     const mast = new T.Mesh(
       new T.BoxGeometry(0.16, 0.16, pole - end),
@@ -102,97 +60,79 @@ export function addTraffic(scene: T.Scene) {
     )
     mast.position.set(mastX, 4.73, (pole + end) / 2)
     arm.add(mast)
-    const phaseId = phaseIndex(road.direction)
-    const heads = [signalHead(arm, mastX, leftZ), signalHead(arm, mastX, straightZ)]
-    const laneFlows = road.lanes.map((lane) => {
-      const primary = mainRoute(road, lane, lane.marking === 'left' ? 'left' : 'straight')
-      const alternate = lane.marking === 'shared' ? mainRoute(road, lane, 'left') : undefined
-      const flow = createFlow(arm, fleet, primary, alternate)
-      const exits = (alternate ? [primary, alternate] : [primary]).map((route) => {
-        const exit = (i + (route.movement === 'left' ? 1 : 2)) % 4
-        return { exit, movement: route.movement, clearAt: route.finish - edge + approaches[exit].stop }
-      })
-      return { flow, exits, lane }
-    })
-    const lanes = laneFlows.map(({ flow, exits, lane }) => {
-      const inside = laneFlows[lane.index - 1]
-      const outside = laneFlows[lane.index + 1]
-      const hasTurningNeighbor = inside?.lane.marking === 'left' || (outside && outside.lane.marking !== 'straight')
-      const blocked =
-        lane.marking !== 'straight' && hasTurningNeighbor
-          ? (type: VehicleType, readyFor: number) =>
-              !!(inside?.flow.blocksTurn(type, readyFor, true) || outside?.flow.blocksTurn(type, readyFor, false))
-          : undefined
-      const entryClear = zebraOffset + zebraWidth / 2 - road.stop + 0.5
-      return { flow, exits, entryClear, blocked }
-    })
     return {
-      phaseId,
-      heads,
-      pedestrianLights: addPedestrianSignals(arm, road),
-      lanes,
-      bypass: createFlow(arm, fleet, rightRoute(road)),
+      arm,
+      heads: [signalHead(arm, mastX, leftZ), signalHead(arm, mastX, straightZ)],
+      pedestrian: addPedestrianSignals(arm, road),
     }
   })
-
-  const flows = arms.flatMap(({ lanes, bypass }) => [...lanes.map(({ flow }) => flow), bypass])
-
-  function step(time: number, dt: number) {
-    const phase = signal(time)
-    const { start, green } = demoPhases[phase.index]
-    const clear = [true, true, true, true]
-    let greenSeconds = phase.light === 'green' ? start + green - time : 0
-    // Give the last cars from the preceding phase time to clear the far
-    // zebra. A car past its line always completes its movement.
-    arms.forEach(({ phaseId, lanes }, i) => {
-      for (const { flow, exits, entryClear } of lanes) {
-        if (flow.occupiedUntil(entryClear)) clear[i] = false
-        for (const { exit, movement, clearAt } of exits) {
-          if (!flow.occupiedUntil(clearAt, movement)) continue
-          clear[exit] = false
-          if (phaseId !== phase.index) greenSeconds = 0
-        }
-      }
-    })
-    const slipClear = arms.map(({ bypass }) => bypass.canYield(slipCrossing + 2.1))
-    walkers.step(dt, time, phase, clear, slipClear)
-    arms.forEach(({ phaseId, lanes, bypass }, i) => {
-      bypass.step(dt, walkers.crossings[i].slipOccupied ? 0 : Infinity)
-      for (const { flow, blocked } of lanes)
-        flow.step(dt, phaseId === phase.index ? greenSeconds : 0, blocked)
-    })
-    // A wave of departures can raise the live share without a new truck.
-    // Bring forward a passenger car only where a full safe slot is available.
-    if (fleet.needsCar()) {
-      const first = T.MathUtils.randInt(0, flows.length - 1)
-      for (let i = 0; i < flows.length && fleet.needsCar(); i++) {
-        flows[(first + i) % flows.length].admitCar()
-      }
+  const groups = arms.map((a) => a.arm)
+  // Pre-index pedestrian conflict windows, including the downstream zebra.
+  const blocks = approaches.map(() => ({
+    inbound: [] as number[][],
+    outbound: [] as number[][],
+    slip: [] as number[][],
+  }))
+  for (const v of survey.trips) {
+    const i = bearings.indexOf(v.dir)
+    const t = v.cross
+    const tail = lengths[v.body] / 6
+    if (v.turn === '右转') blocks[i].slip.push([t - 1, t + 1.4 + tail])
+    else {
+      const exit = (i + (v.turn === '左转' ? 1 : v.turn === '直行' ? 2 : 0)) % 4
+      blocks[i].inbound.push([t - 0.6, t + 2 + tail])
+      blocks[exit].outbound.push([t + 1, t + 7 + tail])
     }
   }
-
-  // Start with a full cycle so people have time to reach the islands
-  // from the outer sidewalks. Trips and queues carry across the clock wrap.
-  let previous = -demoCycle
-  return (time: number) => {
-    // On returning from a suspended tab, replay one full cycle plus its
-    // remainder instead of integrating hours of skipped animation.
-    const gap = time - previous
-    const elapsed = gap > demoCycle ? demoCycle + (gap % demoCycle) : gap
-    const steps = Math.ceil(elapsed * 30)
-    for (let i = 0; i < steps; i++) {
-      step((previous + (elapsed * i) / steps + demoCycle) % demoCycle, elapsed / steps)
+  for (const b of blocks) for (const list of Object.values(b)) list.sort((a, b) => a[0] - b[0])
+  function free(slots: number[][], t: number) {
+    let lo = 0,
+      hi = slots.length
+    while (lo < hi) {
+      const i = (lo + hi) >> 1
+      if (slots[i][0] < t - 12) lo = i + 1
+      else hi = i
     }
-    previous = time
-    const phase = signal(time)
-    return arms.map(({ phaseId, heads, pedestrianLights, lanes, bypass }, i) => {
-      const light = phase.index === phaseId ? phase.light : 'red'
-      for (const setLight of heads) setLight(light)
-      const { mainOpen, mainOccupied } = walkers.crossings[i]
-      // Flash green while the last walkers finish and new arrivals wait.
-      pedestrianLights(mainOpen || (mainOccupied && time % 1 < 0.5), mainOccupied)
-      bypass.draw()
-      return lanes.reduce((total, { flow }) => total + flow.draw(), 0)
+    while (lo < slots.length && slots[lo][1] < t) lo++
+    return Math.max(0, (slots[lo]?.[0] ?? Infinity) - t)
+  }
+  let tick = -10000
+  function people(time: number) {
+    const end = Math.floor(time * 15)
+    if (end < tick || end - tick > 120) {
+      seedPeople(117)
+      walkers = createWalkers(scene, walkers.pool)
+      tick = end - 900
+    }
+    while (tick < end) {
+      const t = ++tick / 15
+      const available = blocks.map((b, i) => ({
+        inbound: Math.min(free(b.inbound, t), waitFor(bearings[i], t)),
+        outbound: Math.min(
+          free(b.outbound, t),
+          waitFor(bearings[(i + 2) % 4], t),
+          waitFor(bearings[(i + 3) % 4], t),
+        ),
+      }))
+      walkers.step(
+        1 / 15,
+        available,
+        blocks.map((b) => free(b.slip, t) > 6.5),
+      )
+    }
+  }
+  return (time: number, scale: number) => {
+    const current = signal(time)
+    const trips = activeAt(survey, time)
+    fleet.draw(trips, groups, time, scale)
+    people(time)
+    arms.forEach(({ heads, pedestrian }, i) => {
+      for (const set of heads) set(current.w.direction === bearings[i] ? current.light : 'red')
+      for (const side of ['inbound', 'outbound'] as const) {
+        const { open, occupied } = walkers.crossings[i][side]
+        pedestrian[side](open || (occupied && time % 1 < 0.5), occupied)
+      }
     })
+    return queueAt(trips, time)
   }
 }

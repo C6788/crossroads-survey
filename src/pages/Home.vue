@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onActivated, onDeactivated, onBeforeUnmount, onMounted } from 'vue'
+import { ref, computed, shallowRef, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   Plus,
   Minus,
@@ -10,60 +11,135 @@ import {
   ArrowRight,
   BookOpen,
   ChartNoAxesColumn,
+  Scan,
+  SkipBack,
 } from 'lucide-vue-next'
 import { createStage } from '../scene/stage'
-import { approaches, maxQueue } from '../scene/lanes'
-import { demoCycle, signal } from '../scene/timing'
-import { bearings, byDirection, phases, phaseLabel, names, num, rows, observationTime } from '../survey'
-import type { Direction } from '../survey/types'
-const canvas = ref<HTMLCanvasElement>()
-const labels = ref<HTMLElement>()
-const playing = ref(true)
+import { approaches } from '../scene/lanes'
+import { signal, lightNames, waitFor } from '../scene/timing'
+import {
+  survey,
+  rows,
+  manual,
+  queues,
+  summarize,
+  clock,
+  names,
+  bearings,
+  classes,
+  moves,
+  fmt,
+  mean,
+  inHour,
+  type Direction,
+} from '../survey'
+import { queueAt } from '../survey/motion'
+const canvas = ref<HTMLCanvasElement>(),
+  labels = ref<HTMLElement>(),
+  tail = ref<HTMLElement>()
+const playing = ref(true),
+  speed = ref(1),
+  now = ref(0),
+  live = ref(false),
+  unavailable = ref(false)
 const selected = ref<Direction | null>(null)
-const details = computed(() => byDirection.find((item) => item.dir === selected.value))
-const road = computed(() => approaches.find((a) => a.direction === selected.value))
-const times = computed(() => rows.filter((r) => r.direction === selected.value))
-const phase = ref(signal(0))
-const queues = ref([0, 0, 0, 0])
-const queueSummary = computed(
-  () => '模拟排队车辆 · ' + bearings.map((d, i) => names[d] + ' ' + queues.value[i] + ' 辆').join('，'),
+const phase = computed(() => signal(now.value))
+const status = shallowRef(queueAt([], 0))
+const visible = computed(() => selected.value || live.value)
+const obs = computed(() =>
+  rows.filter((v) => v.time <= now.value && (!selected.value || selected.value === v.dir)),
 )
-const activeDirection = computed(() =>
-  phase.value.light === 'red' ? null : phases[phase.value.index].direction,
+const stats = computed(() => summarize(obs.value))
+const lastMinute = computed(() => obs.value.filter((r) => r.time > now.value - 60).length)
+const road = computed(() => approaches.find((r) => r.direction === selected.value))
+const current = computed(() => status.value.find((q) => q.dir === selected.value))
+const reference = computed(
+  () =>
+    queues
+      .filter((q) => q.dir === selected.value && q.aligned !== null)
+      .sort((a, b) => Math.abs(a.aligned! - now.value) - Math.abs(b.aligned! - now.value))[0],
 )
-const lightNames = { green: '绿灯', amber: '黄灯', red: '全红' }
-const unavailable = ref(false)
-let stage: ReturnType<typeof createStage> | undefined
-let observer: ResizeObserver
+const sample = computed(() =>
+  manual.filter(
+    (v) => inHour(v.time) && v.time <= now.value && (!selected.value || v.dir === selected.value),
+  ),
+)
+const countdown = computed(() => {
+  const p = phase.value,
+    d = selected.value
+  if ((d && d !== p.w.direction) || (p.light === 'red' && d)) {
+    const n = waitFor(d!, now.value)
+    return '红灯' + (Number.isFinite(n) ? ' ' + Math.ceil(n) + ' s' : '')
+  }
+  return lightNames[p.light] + ' ' + p.left + ' s'
+})
+const route = useRoute(),
+  router = useRouter()
+let stage: ReturnType<typeof createStage> | undefined, observer: ResizeObserver | undefined
 let raf = 0,
   previous = 0,
-  time = 0
-function frame(now: number) {
-  const dt = Math.max(0, (now - previous) / 1000)
-  previous = now
-  if (playing.value) time += dt
-  const current = signal(time)
-  if (current.tick !== phase.value.tick) phase.value = current
-  const counts = stage?.draw(time, dt)
-  if (counts?.some((n, i) => n !== queues.value[i])) queues.value = counts
+  elapsed = 0,
+  lastX = 0,
+  painted = -1
+function seek(t: number) {
+  if (!Number.isFinite(t)) return
+  playing.value = false
+  now.value = elapsed = Math.min(3600, Math.max(0, t))
+}
+function setClock(e: Event) {
+  const f = e.target as HTMLInputElement
+  if (f.value) seek(f.valueAsNumber / 1000 - 61200)
+  f.value = clock(now.value)
+}
+function restart() {
+  seek(0)
+  playing.value = true
+}
+function overview(wide: boolean) {
+  select(null)
+  if (wide) stage?.wide()
+  else stage?.reset()
+}
+function toggle() {
+  if (elapsed >= 3600) seek(0)
+  playing.value = !playing.value
+}
+function frame(stamp: number) {
+  const dt = Math.max(0, (stamp - previous) / 1000)
+  previous = stamp
+  if (playing.value) {
+    elapsed = Math.min(3600, elapsed + dt * speed.value)
+    if (elapsed === 3600) playing.value = false
+  }
+  const next = stage?.draw(elapsed, Math.min(0.12, dt))
+  if (
+    visible.value
+      ? Math.abs(elapsed - painted) >= 0.2
+      : Math.floor(elapsed) !== Math.floor(painted) || painted < 0
+  ) {
+    now.value = painted = elapsed
+    if (next) status.value = next
+  } else if (!playing.value && next && painted !== elapsed) {
+    now.value = painted = elapsed
+    status.value = next
+  }
   raf = requestAnimationFrame(frame)
 }
 function select(dir: Direction | null) {
   selected.value = dir
+  live.value = false
   stage?.select(dir)
 }
 function keyboard(e: KeyboardEvent) {
-  if (document.querySelector('dialog[open]')) return
+  if (document.querySelector('dialog[open]') || /INPUT|SELECT/.test((e.target as HTMLElement).tagName)) return
   if (e.key === 'Escape') select(null)
-  if (selected.value) return
   if (e.key === 'ArrowLeft') stage?.turn(-0.25)
   if (e.key === 'ArrowRight') stage?.turn(0.25)
   if (e.key === '+' || e.key === '=') stage?.zoom(1.16)
   if (e.key === '-') stage?.zoom(0.86)
 }
-let lastX = 0
 function startDrag(e: PointerEvent) {
-  if (e.button !== 0 || selected.value) return
+  if (e.button !== 0) return
   canvas.value?.setPointerCapture(e.pointerId)
   lastX = e.clientX
 }
@@ -72,23 +148,23 @@ function drag(e: PointerEvent) {
   stage?.turn((lastX - e.clientX) * 0.008)
   lastX = e.clientX
 }
-function wheel(e: WheelEvent) {
-  if (selected.value) return
-  stage?.zoom(Math.exp(-Math.max(-110, Math.min(110, e.deltaY)) * 0.0017))
-}
 onMounted(() => {
   const el = canvas.value!
   if (!el.getContext('webgl2', { antialias: true, alpha: true, powerPreference: 'high-performance' })) {
     unavailable.value = true
     return
   }
-  stage = createStage(el, Array.from(labels.value!.children) as HTMLElement[])
+  stage = createStage(el, Array.from(labels.value!.children) as HTMLElement[], tail.value!)
   observer = new ResizeObserver(() => {
     if (el.clientWidth) stage?.resize()
   })
   observer.observe(el)
 })
 onActivated(() => {
+  if (route.query.t != null) {
+    seek(Number(route.query.t))
+    router.replace({ path: '/' })
+  }
   window.addEventListener('keydown', keyboard)
   previous = performance.now()
   frame(previous)
@@ -105,111 +181,195 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <main class="home" :class="{ focused: selected }">
+  <main class="home">
     <canvas
       ref="canvas"
-      aria-label="十字路口三维模型，按住左键拖动旋转，滚轮缩放"
+      aria-label="三维交通回放，拖动旋转，滚轮缩放"
       @pointerdown="startDrag"
       @pointermove="drag"
-      @wheel.prevent="wheel"
+      @wheel.prevent="stage?.zoom(Math.exp(Math.max(-0.5, Math.min(0.5, -$event.deltaY * 0.002))))"
     ></canvas>
     <div v-if="unavailable" class="unavailable card">
-      当前浏览器未开启 WebGL 2，开启硬件加速后可浏览三维路口。<RouterLink to="/data" class="primary"
+      当前浏览器未开启 WebGL 2，请开启硬件加速。<RouterLink class="primary" to="/data"
         >查看调查数据</RouterLink
       >
     </div>
-    <div ref="labels" class="labels" v-show="!selected && !unavailable">
+    <div ref="tail" class="tail" hidden></div>
+    <div ref="labels" v-show="!visible && !unavailable">
       <button
         v-for="dir in bearings"
         :key="dir"
         class="pin"
-        :class="dir === activeDirection ? phase.light : ''"
+        :class="phase.w.direction === dir ? phase.light : ''"
         @click="select(dir)"
       >
         {{ names[dir] }}
       </button>
     </div>
-    <template v-if="!selected">
-      <RouterLink class="widget live" to="/analysis" :title="queueSummary">
-        <span>实时数据统计</span><ChartNoAxesColumn class="small-icon" />
-        <div class="bars">
-          <i
-            v-for="(n, i) in queues"
-            :key="i"
-            :style="{ height: Math.max(6, (n / maxQueue) * 100) + '%' }"
-          ></i>
-        </div>
-      </RouterLink>
-      <RouterLink class="widget methods-link" to="/data"
-        ><BookOpen class="small-icon" />调查方法总览</RouterLink
-      >
-      <div class="playback" v-if="!unavailable">
-        <button
-          class="icon-btn"
-          :title="playing ? '暂停车流' : '播放车流'"
-          :aria-label="playing ? '暂停车流' : '播放车流'"
-          @click="playing = !playing"
-        >
-          <Pause v-if="playing" /><Play v-else />
+    <template v-if="!unavailable">
+      <template v-if="!visible">
+        <button class="widget live" @click="live = true">
+          <ChartNoAxesColumn class="small-icon" />实时数据统计
+          <div class="bars">
+            <i v-for="q in status" :key="q.dir" :style="{ height: Math.max(6, q.m / 2) + '%' }"></i>
+          </div>
         </button>
-        <div
-          class="phase-info"
-          :title="'时钟对应实测时刻，倒计时按演示秒数计算。演示周期 ' + demoCycle + ' 秒。'"
+        <RouterLink class="widget methods-link" to="/data?methods=1"
+          ><BookOpen class="small-icon" />调查方法总览</RouterLink
         >
-          <strong>{{ activeDirection ? phaseLabel(phase.index) + ' · 直行＋左转' : '全红清空' }}</strong>
+      </template>
+      <aside v-else class="detail card">
+        <div class="heading">
+          <h2>{{ selected ? names[selected] : '全路口' }} · {{ clock(now) }}</h2>
+          <button class="icon-btn" aria-label="返回全景" @click="select(null)"><X /></button>
+        </div>
+        <div v-if="road" class="lane-counts">
+          <strong>进口 {{ road.inbound }} 条</strong
+          ><span
+            >{{ road.left }} 左转 · <template v-if="road.sharedCount">1 直左 · </template
+            >{{ road.straight - road.sharedCount }} 直行 · 1 右转</span
+          >
+          <strong>出口 {{ road.outbound }} 条</strong><span>推算信号 · {{ countdown }}</span>
+        </div>
+        <div class="summary">
           <div>
-            <time>{{ observationTime(phase.observed) }}</time
-            ><i class="lamp" :class="phase.light"></i> {{ lightNames[phase.light] }} {{ phase.left }} s
+            累计驶入<strong>{{ stats.volume }} <small>辆</small></strong>
+          </div>
+          <div>
+            近 60 秒<strong>{{ lastMinute }} <small>辆</small></strong>
           </div>
         </div>
+        <div class="heading">
+          <h3>车队模拟 · 停止线至队尾</h3>
+          <button v-if="selected" class="link" @click="stage?.queueView()">查看队尾</button>
+        </div>
+        <div v-for="q in current ? [current] : status" :key="q.dir" class="queue-row">
+          <span>{{ names[q.dir] }}</span
+          ><span>{{ q.n }} 辆</span><b>{{ fmt(q.m, 1) }} m</b>
+          <div class="meter"><i :style="{ width: q.m / 2 + '%' }"></i></div>
+        </div>
+        <div class="scale">
+          <span v-for="m in [0, 50, 100, 150, 200]" :key="m">{{ m }} m</span>
+        </div>
+        <p v-if="selected === 'N'">北进口灯色与已知直左过线记录匹配 64%，请结合原表查看。</p>
+        <p v-if="selected && reference">
+          人工记录 · 第 {{ reference.index }} 周期
+          {{ reference.time == null ? '（时刻推算）' : clock(reference.time) }} · {{ reference.max }} m
+        </p>
+        <p v-if="current">
+          模拟直行 / 左转 / 右转 · {{ current.byTurn.map((n) => fmt(n, 1)).join(' / ') }} m
+        </p>
+        <h3>已完成调查样本</h3>
+        <div class="pair">
+          <span>区间车速 · {{ stats.n }} 辆</span><b>{{ fmt(stats.speed) }} km/h</b>
+        </div>
+        <div class="pair">
+          <span>视频平均延误</span><b>{{ fmt(stats.delay) }} s</b>
+        </div>
+        <div class="pair">
+          <span>人工平均延误 · {{ sample.length }} 辆</span
+          ><b>{{ fmt(mean(sample.map((v) => v.delay))) }} s</b>
+        </div>
+        <h3>车型组成</h3>
+        <div class="fleet">
+          <span v-for="(c, i) in classes" :key="c"
+            >{{ c }} <b>{{ stats.classes[i] }}</b
+            ><i :style="{ width: (stats.classes[i] / (stats.volume || 1)) * 100 + '%' }"></i
+          ></span>
+        </div>
+        <h3>已识别转向及缺失</h3>
+        <p>
+          <span v-for="(m, i) in [...moves, '未知']" :key="m">{{ m }} {{ stats.turns[i] }}　</span>
+        </p>
+        <RouterLink class="primary" :to="{ path: '/data', query: { approach: selected || undefined } }"
+          >查看调查记录<ArrowRight
+        /></RouterLink>
+      </aside>
+      <div class="playback">
+        <button class="icon-btn" title="从头播放" @click="restart">
+          <SkipBack />
+        </button>
+        <button class="icon-btn" :aria-label="playing ? '暂停车流' : '播放车流'" @click="toggle">
+          <Pause v-if="playing" /><Play v-else />
+        </button>
+        <div class="phase-info">
+          <strong>{{
+            now === 3600
+              ? '回放结束'
+              : names[phase.w.direction] + ' · ' + lightNames[phase.light] + ' ' + phase.left + ' s'
+          }}</strong>
+          <div>
+            <i class="lamp" :class="phase.light"></i>推算信号 ·
+            {{ survey.segments[phase.w.segment].cycle + ' s' }}
+          </div>
+        </div>
+        <input
+          type="time"
+          aria-label="跳转调查时间"
+          step="1"
+          min="17:00:00"
+          max="18:00:00"
+          :value="clock(now)"
+          @focus="playing = false"
+          @change="setClock"
+        />
+        <div class="track">
+          <input
+            type="range"
+            aria-label="调查时间轴"
+            :aria-valuetext="clock(now)"
+            :value="now"
+            min="0"
+            max="3600"
+            step=".1"
+            @input="seek(Number(($event.target as HTMLInputElement).value))"
+          />
+          <button
+            title="17:50:10 · 切换到 L5B"
+            :style="{ left: survey.cut / 36 + '%' }"
+            @click="seek(survey.cut)"
+          >
+            L5B
+          </button>
+        </div>
+        <select v-model.number="speed" aria-label="回放倍速">
+          <option v-for="n in [1, 2, 5, 10, 30, 60]" :key="n" :value="n">{{ n }}×</option>
+        </select>
       </div>
-      <div class="controls" v-if="!unavailable">
-        <button class="icon-btn" aria-label="缩小" title="缩小" @click="stage?.zoom(0.82)"><Minus /></button>
-        <button class="icon-btn" aria-label="放大" title="放大" @click="stage?.zoom(1.2)"><Plus /></button>
-        <button class="icon-btn" aria-label="恢复视角" title="恢复视角" @click="stage?.reset()">
+      <div class="controls" :class="{ compact: visible }">
+        <button class="icon-btn" aria-label="缩小" @click="stage?.zoom(0.82)"><Minus /></button
+        ><button class="icon-btn" aria-label="放大" @click="stage?.zoom(1.16)"><Plus /></button>
+        <button class="icon-btn" title="查看完整 200 米道路" @click="overview(true)">
+          <Scan />
+        </button>
+        <button class="icon-btn" aria-label="恢复视角" @click="overview(false)">
           <RotateCcw />
         </button>
       </div>
     </template>
-    <template v-if="details && selected">
-      <div class="dismiss" @click="select(null)"></div>
-      <aside class="detail card">
-        <div class="heading">
-          <h2>{{ names[selected] }}调查数据</h2>
-          <button class="icon-btn" aria-label="返回全景" @click="select(null)"><X /></button>
-        </div>
-        <div v-if="road" class="lane-counts">
-          <strong>进口 {{ road.inbound }} 条</strong>
-          <span>{{ road.left }} 条左转、<template v-if="road.sharedCount">{{ road.sharedCount }} 条直行兼左转、</template>{{ road.straight - road.sharedCount }} 条直行、1 条独立右转</span>
-          <strong>出口 {{ road.outbound }} 条</strong>
-          <span
-            >{{ road.outbound - 1 }} 条接{{ names[road.throughFrom] }}直行，1 条接{{
-              names[road.rightFrom]
-            }}右转</span
-          >
-        </div>
-        <div class="summary">
-          <div>
-            最大排队长度<strong>{{ details.queue.toFixed(1) }} <small>m</small></strong>
-          </div>
-          <div>
-            平均延误<strong>{{ details.delay.toFixed(1) }} <small>s</small></strong>
-          </div>
-        </div>
-        <h3>分时段记录 · {{ num(details.volume) }} 辆</h3>
-        <div class="mini-table"><span>观测时段</span><span>排队长度</span><span>平均延误</span></div>
-        <div v-for="r of times" :key="r.period" class="mini-table">
-          <span>{{ r.period }}</span
-          ><span>{{ r.queue.toFixed(1) }} m</span><span>{{ r.delay.toFixed(1) }} s</span>
-        </div>
-        <RouterLink class="primary" :to="{ path: '/data', query: { approach: selected } }"
-          >查看{{ names[selected] }}记录<ArrowRight
-        /></RouterLink>
-      </aside>
-    </template>
   </main>
 </template>
 <style scoped>
+.tail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background: #173c54;
+  color: white;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.tail::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: #173c54;
+}
 .home {
   position: relative;
   flex: 1;
@@ -458,6 +618,174 @@ canvas:active {
     bottom: 10px;
     transform: none;
     max-height: 55%;
+  }
+}
+
+.widget.live {
+  display: block;
+}
+.playback {
+  width: min(760px, 72vw);
+  padding: 0.48rem 0.75rem;
+  gap: 0.55rem;
+}
+.playback select,
+.playback input {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+}
+.playback select {
+  font-weight: 650;
+  padding: 0.42rem;
+  background: #edf7ff;
+  color: #166aa4;
+  border-radius: 0.6em;
+}
+.playback input[type='time'] {
+  width: 8.7em;
+  font-size: 0.92em;
+}
+.track {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 60px;
+}
+.track input {
+  width: 100%;
+  accent-color: #279dea;
+  cursor: pointer;
+  margin: 0;
+}
+.track button {
+  position: absolute;
+  top: 100%;
+  font-size: 10px;
+  color: #0b70b3;
+  transform: translateX(-50%);
+}
+.track button:before {
+  content: '';
+  background: #1581ce;
+  position: absolute;
+  height: 5px;
+  width: 2px;
+  top: -4px;
+}
+.detail {
+  max-height: calc(100% - 115px);
+  top: calc(50% - 40px);
+  width: min(40vw, 435px);
+  font-size: 0.9em;
+}
+.detail h3 {
+  margin: 1em 0 0.5em;
+}
+.detail p,
+.scale {
+  font-size: 0.88em;
+  color: var(--muted);
+  margin-top: 0.42em;
+  line-height: 1.65;
+}
+.queue-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.28em;
+  text-align: right;
+  margin: 0.64em 0;
+}
+.queue-row span:first-child {
+  text-align: left;
+}
+.meter {
+  grid-column: span 3;
+  background: #edf0f1;
+  border-radius: 6px;
+}
+.meter i {
+  display: block;
+  height: 6px;
+  border-radius: 6px;
+  background: #69b37b;
+}
+.scale,
+.pair {
+  display: flex;
+  justify-content: space-between;
+}
+.pair {
+  margin-top: 0.35em;
+}
+.fleet {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.48em 1em;
+  font-size: 0.9em;
+}
+.fleet b {
+  float: right;
+}
+.fleet i {
+  display: block;
+  height: 3px;
+  background: #4eaceb;
+  border-radius: 1em;
+}
+@media (max-width: 960px) {
+  .playback {
+    width: calc(100% - 36px);
+    left: 18px;
+    bottom: 14px;
+  }
+  .controls {
+    bottom: 100px;
+    right: auto;
+    left: 18px;
+  }
+  .detail {
+    top: 10px;
+    transform: none;
+    right: 3%;
+    max-height: calc(100% - 114px);
+    width: min(440px, 90%);
+  }
+}
+@media (max-width: 740px) {
+  .playback {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto auto;
+    gap: 0.18em;
+    padding: 0.6em;
+  }
+  .track {
+    grid-row: 2;
+    grid-column: 1/-1;
+    margin: 0.4em 0.5em 1em;
+  }
+  .playback input[type='time'] {
+    width: 7.8em;
+    font-size: 11px;
+  }
+  .phase-info {
+    font-size: 11px;
+  }
+  .controls {
+    bottom: 119px;
+  }
+  .controls.compact {
+    top: 8px;
+    bottom: auto;
+  }
+  .detail {
+    max-height: 52%;
+    top: auto;
+    bottom: 110px;
+  }
+  .widget.live {
+    display: flex;
   }
 }
 </style>

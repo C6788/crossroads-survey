@@ -1,13 +1,16 @@
 import * as T from 'three'
 import { groundMap } from './ground'
 import { scenery } from './models'
+import { campusBuilding } from './campusBuilding'
 import { addTraffic } from './traffic'
 import { createApproachFocus } from './focus'
-import { edge } from './lanes'
+import { extensions } from './extensions'
+import { routeFor } from './routes'
+import { approaches, edge, limit } from './lanes'
 import { bearings } from '../survey'
 import type { Direction } from '../survey/types'
 
-export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
+export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[], tail: HTMLElement) {
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
@@ -21,21 +24,22 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
   const scene = new T.Scene()
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 450)
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1150)
   const hemi = new T.HemisphereLight(0xfffaff, 0xd8c6b6, 1.84)
   const sun = new T.DirectionalLight(0xfff7e6, 2.03)
-  sun.position.set(-46, 81, 32)
+  sun.position.set(-46, 81, 32).multiplyScalar(3)
   sun.castShadow = true
-  const extent = edge * Math.SQRT2 + 3
+  const extent = Math.max(...approaches.map(limit)) + 10
   Object.assign(sun.shadow.camera, {
     left: -extent,
     right: extent,
     top: extent,
     bottom: -extent,
     near: 1,
-    far: 215,
+    far: 600,
   })
-  sun.shadow.mapSize.set(2048, 2048)
+  const resolution = Math.min(4096, renderer.capabilities.maxTextureSize)
+  sun.shadow.mapSize.set(resolution, resolution)
   sun.shadow.normalBias = 0.065
   scene.add(hemi, sun)
   const size = 2 * edge
@@ -50,7 +54,9 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
   const ground = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshLambertMaterial({ map }))
   ground.rotation.x = -Math.PI / 2
   ground.receiveShadow = true
-  scene.add(base, lip, ground, scenery())
+  const { campus, towerBounds } = campusBuilding()
+  scene.add(base, lip, ground, scenery(), campus)
+  extensions(scene)
   const traffic = addTraffic(scene)
   const anchors = bearings.map((_, i) =>
     new T.Vector3(-edge - 3, 0, 0).applyAxisAngle(new T.Vector3(0, 1, 0), (-i * Math.PI) / 2),
@@ -59,6 +65,12 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
     h = 1
   const baseAngle = Math.PI / 4
   const tilt = 0.531
+  // Leave room above the highest roof corner and below the front of the base.
+  const diagonal = size * Math.SQRT2
+  const roof = Math.hypot(towerBounds.min.x, towerBounds.min.z) * Math.sin(tilt)
+    + towerBounds.max.y * Math.cos(tilt)
+  const bottom = diagonal / 2 * Math.sin(tilt) + 2.365 * Math.cos(tilt)
+  const overviewHeight = roof + bottom + 6
   const lens = createApproachFocus(renderer, tilt)
   let goalAngle = baseAngle,
     angle = baseAngle,
@@ -76,16 +88,17 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
   function draw(time: number, dt: number) {
     const rate = 1 - Math.exp(-dt * 9)
     angle += (goalAngle - angle) * rate
-    const focusScale = w < 740 ? 1.41 : 1.69
+    const focusScale = Math.min(goalScale, w < 740 ? 1.41 : 1.69)
     scale += ((focus ? focusScale : goalScale) - scale) * rate
-    const width = Math.min(w * (w < 740 ? 0.94 : 0.78), h * 1.73)
-    const px = (width / (size * Math.SQRT2)) * scale
+    const width = Math.min(w * (w < 740 ? 0.94 : 0.78), h * diagonal / overviewHeight)
+    const px = (width / diagonal) * scale
     offset
       .set(Math.sin(angle) * Math.cos(tilt), Math.sin(tilt), Math.cos(angle) * Math.cos(tilt))
-      .multiplyScalar(180)
-    destination.set(0, 0, 0)
+      .multiplyScalar(520)
+    const lift = Math.max(0, roof + 3 - h * diagonal / (2 * width))
+    destination.set(0, lift / Math.cos(tilt), 0)
     if (focus) {
-      destination.copy(anchors[bearings.indexOf(focus)]).multiplyScalar(0.54)
+      destination.copy(anchors[bearings.indexOf(focus)]).multiplyScalar(Math.min(2.1, 0.65 / focusScale))
       destination.y = 0
       if (w >= 740)
         destination.addScaledVector(
@@ -94,8 +107,8 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
         )
       else
         destination.addScaledVector(
-          new T.Vector3(Math.sin(angle), 0, Math.cos(angle)),
-          (h * 0.15) / (px * Math.sin(tilt)),
+          new T.Vector3(Math.sin(angle) * Math.sin(tilt), -Math.cos(tilt), Math.cos(angle) * Math.sin(tilt)),
+          (h * 0.315) / px,
         )
     }
     target.lerp(destination, rate)
@@ -105,11 +118,27 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
       halfHeight = h / px / 2
     Object.assign(camera, { left: -halfWidth, right: halfWidth, top: halfHeight, bottom: -halfHeight })
     camera.updateProjectionMatrix()
-    const waiting = traffic(time)
-    lens.render(scene, camera, focus, px, dt)
+    const waiting = traffic(time, scale)
+    lens.render(scene, camera, scale < 0.84 ? null : focus, px, dt)
+    const queue = waiting.find(q => q.dir === focus)
+    tail.hidden = true
+    if (queue?.tail) {
+      const { dir, lane, turn } = queue.tail
+      const path = routeFor(dir, lane, turn)
+      const point = path.pose(path.stop - queue.m)
+      const p = new T.Vector3(point.x, 3, point.z)
+        .applyAxisAngle(new T.Vector3(0, 1, 0), -bearings.indexOf(dir) * Math.PI / 2)
+        .project(camera)
+      const x = (1 + p.x) * w / 2, y = (1 - p.y) * h / 2
+      if (x > 58 && x < w - 58 && y > 50 && y < h - 87) {
+        tail.hidden = false
+        tail.textContent = '模拟队尾 · ' + queue.m.toFixed(1) + ' m'
+        tail.style.transform = 'translate(-50%, -100%) translate(' + x + 'px,' + y + 'px)'
+      }
+    }
     if (!focus) {
       anchors.forEach((point, i) => {
-        const p = point.clone().project(camera)
+        const p = point.clone().multiplyScalar(Math.min(4.6, 1 / scale)).project(camera)
         const gap = w < 740 ? 30 : Math.min(34, px * 2.9)
         const anchorY = ((1 - p.y) * h) / 2 - Math.tanh(p.y * 8) * gap
         const y = T.MathUtils.clamp(anchorY, w < 740 ? 95 : 28, h - 56)
@@ -123,12 +152,15 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
   }
   function dispose() {
     lens.dispose()
-    map.dispose()
     sun.shadow.dispose()
     scene.traverse((node) => {
       if (node instanceof T.Mesh) {
         node.geometry.dispose()
-        node.material.dispose()
+        const materials = Array.isArray(node.material) ? new Set(node.material) : [node.material]
+        for (const material of materials) {
+          material.map?.dispose()
+          material.dispose()
+        }
       }
     })
     renderer.dispose()
@@ -143,13 +175,23 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]) {
       goalAngle += radians
     },
     zoom: (factor: number) => {
-      goalScale = T.MathUtils.clamp(goalScale * factor, 0.68, 1.85)
+      goalScale = T.MathUtils.clamp(goalScale * factor, 0.18, 1.85)
+    },
+    wide: () => {
+      goalAngle += Math.atan2(Math.sin(baseAngle - goalAngle), Math.cos(baseAngle - goalAngle))
+      goalScale = w < 740 ? 0.34 : 0.4
+    },
+    queueView: () => {
+      goalAngle += Math.atan2(Math.sin(baseAngle - goalAngle), Math.cos(baseAngle - goalAngle))
+      goalScale = w < 740 ? 0.47 : 0.54
     },
     reset: () => {
       goalScale = 1
       goalAngle += Math.atan2(Math.sin(baseAngle - goalAngle), Math.cos(baseAngle - goalAngle))
     },
     select: (dir: Direction | null) => {
+      if(dir) goalScale = w < 740 ? 1.41 : 1.69
+      else if(focus) goalScale = 1
       focus = dir
     },
   }

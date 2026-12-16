@@ -1,5 +1,5 @@
 import { CanvasTexture, SRGBColorSpace } from 'three'
-import { approaches, edge, laneWidth, zebraOffset, zebraWidth, type Approach } from './lanes'
+import { approaches, edge, medianWidth, refugeLength, zebraOffset, zebraWidth, type Approach } from './lanes'
 import { bend, cornerEdge, giveWay, radius, slipCrossing, slipPose, slipWidth } from './slip'
 
 export function randomSource(seed: number) {
@@ -141,7 +141,7 @@ export function groundMap() {
   }
 
   function drawApproach(road: Approach) {
-    const { halfWidth, stop, inboundStart, throughStart, lanes, outbound } = road
+    const { halfWidth, stop, inboundStart, throughStart, lanes, outbound, laneWidth } = road
     const length = edge - stop
     const asphalt = halfWidth - stripe / 2
     rect('#575b62', -edge, -asphalt, length + 0.4, 2 * asphalt)
@@ -159,18 +159,29 @@ export function groundMap() {
       const z = -throughStart - i * laneWidth
       divider(z, false)
     }
-    // Curb and planting between opposing streams. The median ends just
-    // before the crosswalk, leaving a continuous pedestrian crossing.
-    const medianWidth = inboundStart + throughStart
+    // Extend the planted median into a flush refuge between the two zebras.
     for (const z of [-throughStart, inboundStart]) rect('#ffcf5d', -edge, z - 0.07, length, 0.14)
     rect('#e9e6d5', -edge - 4, -throughStart + 0.22, length + 3.65, medianWidth - 0.44, 0.85)
-    if (medianWidth > 1.5) {
-      rect('#80a655', -edge - 4, -throughStart + 0.51, length + 3.35, medianWidth - 1.02, 0.65)
-    }
+    rect('#80a655', -edge - 4, -throughStart + 0.51, length + 3.35, medianWidth - 1.02, 0.65)
     rect(white, -stop, inboundStart, 0.46, halfWidth - inboundStart)
-    const stripes = Math.floor((halfWidth - 0.35) / 0.95)
-    for (let j = -stripes; j <= stripes; j++)
-      rect(white, zebraOffset - zebraWidth / 2 - stop, j * 0.95 - 0.255, zebraWidth, 0.51)
+    const x = zebraOffset - stop
+    const z = road.medianCenter
+    rect('#f7f1da', x - refugeLength / 2, z - medianWidth / 2, refugeLength, medianWidth, 0.65)
+    rect('#c8c6bb', x - refugeLength / 2 + 0.16, z - medianWidth / 2 + 0.16,
+      refugeLength - 0.32, medianWidth - 0.32, 0.5)
+    for (const side of [-1, 1]) {
+      const curb = z + side * medianWidth / 2
+      const span = halfWidth - side * curb
+      const count = Math.round(span / 0.95)
+      for (let j = 0; j < count; j++) {
+        const center = curb + side * (j + 0.5) * span / count
+        rect(white, x - zebraWidth / 2, center - 0.255, zebraWidth, 0.51)
+      }
+      // Tactile paving marks the two independent waiting lines.
+      for (let j = 0; j < 8; j++)
+        rect('#ffbf46', x - zebraWidth / 2 + j * zebraWidth / 8,
+          curb - side * 0.47 - 0.24, zebraWidth / 8 - 0.035, 0.48)
+    }
   }
 
   rect('#686b73', -edge, -edge, 2 * edge, 2 * edge)
@@ -189,7 +200,7 @@ export function groundMap() {
   // Footpaths across the campus lawns.
   const { dx: shiftX, dz: shiftZ } = approaches[0]
   const paths = [
-    [-shiftX, -shiftZ, 'M-27 -14C-24 -30 -38 -30 -35 -52'],
+    [-shiftX, -shiftZ, 'M-27 -14C-24 -30 -31 -30 -28 -52'],
     [shiftX, shiftZ, 'M29 15C24 28 34 32 29 52'],
     [shiftX, shiftZ, 'M15 26C25 26 26 26 29 31'],
     [-shiftX, shiftZ, 'M-46 25Q-24 24 -24 52'],
@@ -203,6 +214,7 @@ export function groundMap() {
     line('#c9c7bd', 3.18, p)
     g.restore()
   }
+  rect('#edeada', -31.5 - shiftX, -33.55 - shiftZ, 4, 4.1)
   for (const road of approaches) {
     g.save()
     g.translate(-road.dx, road.dz)

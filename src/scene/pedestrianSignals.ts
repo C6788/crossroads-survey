@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { zebraOffset, zebraWidth, type Approach } from './lanes'
+import { medianWidth, refugeLength, zebraOffset, zebraWidth, type Approach } from './lanes'
 import { Model } from './models'
 
 const lens = new T.CircleGeometry(0.37, 24)
@@ -25,8 +25,8 @@ function figure(walking: boolean) {
   return new T.ShapeGeometry([head, body], 8).toNonIndexed()
 }
 
-// The two ends share the same materials so a crossing changes as a unit.
-export function addPedestrianSignals(arm: T.Group, road: Approach) {
+// Each curb light shares its state with the refuge light facing that curb.
+function signalPair(arm: T.Group, road: Approach, side: number) {
   const stop = new T.MeshBasicMaterial({ color: '#ff392b' })
   const walk = new T.MeshBasicMaterial({ color: dark })
   const housing = new Model()
@@ -34,7 +34,7 @@ export function addPedestrianSignals(arm: T.Group, road: Approach) {
   housing.add(0, 0.17, 0, 0.32, 0.34, 0.32, '#39414a')
   housing.add(0, 2.8, 0, 0.92, 1.74, 0.28, '#171e29')
   const head = new T.Group()
-  head.name = 'main-crosswalk'
+  head.name = side > 0 ? 'inbound-crosswalk' : 'outbound-crosswalk'
   for (const material of [stop, walk]) {
     const lamp = new T.Mesh(lens, material)
     lamp.position.set(0, material === stop ? 3.205 : 2.395, 0.145)
@@ -43,17 +43,21 @@ export function addPedestrianSignals(arm: T.Group, road: Approach) {
     housing.add(0, lamp.position.y, 0.15, 0.75, 0.75, 1, '#121922', 0, icon)
   }
   head.add(housing.mesh())
-  const opposite = head.clone()
-  const x = zebraOffset - road.stop - zebraWidth / 2 - 0.42
-  const z = road.halfWidth + 1.15
-  // Both faces point across the zebra toward the opposite curb.
-  head.position.set(x, 0, z)
-  head.rotation.y = Math.PI
-  opposite.position.set(x, 0, -z)
-  arm.add(head, opposite)
+  const refuge = head.clone()
+  const x = zebraOffset - road.stop
+  head.position.set(x - zebraWidth / 2 - 0.42, 0, side * (road.halfWidth + 1.15))
+  head.rotation.y = side > 0 ? Math.PI : 0
+  // Opposite corners keep the walking lanes clear of both posts.
+  refuge.position.set(x + side * (refugeLength / 2 - 0.6), 0, road.medianCenter + side * (medianWidth / 2 - 0.64))
+  refuge.rotation.y = side > 0 ? 0 : Math.PI
+  arm.add(head, refuge)
 
   return (open: boolean, clearing: boolean) => {
     stop.color.set(open || clearing ? dark : '#ff392b')
     walk.color.set(open ? '#19f786' : clearing ? '#08724b' : dark)
   }
+}
+
+export function addPedestrianSignals(arm: T.Group, road: Approach) {
+  return { inbound: signalPair(arm, road, 1), outbound: signalPair(arm, road, -1) }
 }

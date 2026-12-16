@@ -1,10 +1,11 @@
+import {random,integer,unit} from './peopleRandom'
 import { createParkRoutes, type ParkPoint } from './campus'
 import { MathUtils } from 'three'
-import { approaches, edge, zebraOffset } from './lanes'
+import { approaches, edge, zebraOffset, type CrossingHalf } from './lanes'
 import { arcLength, bend, slipCrossing, slipPose, slipWidth } from './slip'
 
-const random = MathUtils.randFloat
-const sign = () => (Math.random() < 0.5 ? -1 : 1)
+
+const sign = () => (unit() < 0.5 ? -1 : 1)
 const outside = edge + 0.8
 const turns = approaches.map((_, i) => {
   const c = Math.round(Math.cos((i * Math.PI) / 2))
@@ -13,7 +14,9 @@ const turns = approaches.map((_, i) => {
 })
 
 type Track = { arm: number; side: number; offset: number; reserved: boolean }
-export type Crossing = { kind: 'main'; track: Track } | { kind: 'slip'; arm: number; side: number }
+export type Crossing =
+  | { kind: 'main'; track: Track; half: CrossingHalf }
+  | { kind: 'slip'; arm: number; side: number }
 export type Waypoint = ParkPoint & { crossing?: Crossing }
 
 // Follow the same arc and straight tangents as the pavement in ground.ts.
@@ -52,16 +55,30 @@ function slip(path: Waypoint[], i: number, side: number) {
   })
 }
 
-export function crossingHalfLength(arm: number) {
+function curbDistance(arm: number) {
   return approaches[arm].halfWidth + 2.5
+}
+
+export function crossingLength(arm: number, half: CrossingHalf) {
+  const middle = approaches[arm].medianCenter
+  return curbDistance(arm) + (half === 'inbound' ? -middle : middle)
 }
 
 function crossStreet(path: Waypoint[], track: Track) {
   const { arm, side, offset } = track
   const road = approaches[arm]
   const x = zebraOffset - road.stop + offset
-  const z = side * crossingHalfLength(arm)
-  path.push(turns[arm](x, z), { ...turns[arm](x, -z), crossing: { kind: 'main', track } })
+  const z = side * curbDistance(arm)
+  // Keep the same walking lane reserved until the far curb, including
+  // any time spent waiting at the median.
+  path.push(turns[arm](x, z), {
+    ...turns[arm](x, road.medianCenter),
+    crossing: { kind: 'main', track, half: side > 0 ? 'inbound' : 'outbound' },
+  }, {
+    ...turns[arm](x, -z),
+    crossing: { kind: 'main', track, half: side > 0 ? 'outbound' : 'inbound' },
+    release: () => { track.reserved = false },
+  })
 }
 
 export function createFootpaths() {
@@ -77,7 +94,7 @@ export function createFootpaths() {
     const arm = side > 0 ? corner : (corner + 3) % 4
     const free = tracks.filter((t) => t.arm === arm && t.side === side && !t.reserved)
     if (!free.length) return
-    const track = free[MathUtils.randInt(0, free.length - 1)]
+    const track = free[integer(0, free.length - 1)]
     track.reserved = true
     return track
   }
@@ -85,24 +102,24 @@ export function createFootpaths() {
   return (corner: number, entrance: number) => {
     const path: Waypoint[] = []
     const side = sign()
-    const first = Math.random() < 0.58 ? (book(corner, side) ?? book(corner, -side)) : undefined
+    const first = unit() < 0.58 ? (book(corner, side) ?? book(corner, -side)) : undefined
     if (entrance === 0) path.push(...park(corner, true))
     else sidewalk(path, corner, entrance, true, !!first)
     if (!first) {
-      if (entrance && Math.random() < 0.45) path.push(...park(corner, false))
+      if (entrance && unit() < 0.45) path.push(...park(corner, false))
       else sidewalk(path, corner, entrance ? -entrance : sign(), false, false)
       return path
     }
     slip(path, corner, -1)
     crossStreet(path, first)
     corner = (corner + first.side + 4) % 4
-    const second = Math.random() < 0.22 && book(corner, first.side)
+    const second = unit() < 0.22 && book(corner, first.side)
     if (second) {
       crossStreet(path, second)
       corner = (corner + second.side + 4) % 4
     }
     slip(path, corner, 1)
-    if (Math.random() < 0.4) path.push(...park(corner, false))
+    if (unit() < 0.4) path.push(...park(corner, false))
     else sidewalk(path, corner, sign(), false, true)
     return path
   }

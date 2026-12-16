@@ -5,15 +5,14 @@ import { boundaryPlanes, Model } from './models'
 const wheel = new T.CylinderGeometry(0.5, 0.5, 1, 10).toNonIndexed()
 wheel.rotateX(Math.PI / 2)
 
-export const vehicleLengths = {
-  car: 4.05,
-  van: 5.2,
-  bus: 8.3,
-  dump: 7.8,
-  boxTruck: 11.2,
-  semi: 15.6,
-  trike: 3.15,
-}
+import { lengths as vehicleLengths } from '../survey/types'
+import { approaches, limit } from './lanes'
+export { vehicleLengths }
+export const bounds = boundaryPlanes.map((plane, i) => {
+  const copy = plane.clone()
+  copy.constant = limit(approaches[i < 2 ? 0 : 1])
+  return copy
+})
 export type VehicleType = keyof typeof vehicleLengths
 type HeavyTruck = 'dump' | 'boxTruck' | 'semi'
 
@@ -126,8 +125,10 @@ function sandLoad(model: Model, rear: number, end: number, paint: string) {
   }
   for (let i = 0; i < columns; i++) {
     for (let j = 0; j < strips; j++) {
-      const a = rows[i][j], b = rows[i][j + 1]
-      const c = rows[i + 1][j], d = rows[i + 1][j + 1]
+      const a = rows[i][j],
+        b = rows[i][j + 1]
+      const c = rows[i + 1][j],
+        d = rows[i + 1][j + 1]
       face(a, b, c)
       face(b, d, c)
     }
@@ -210,7 +211,7 @@ function tractorTrailer(tractor: Model, paint: string) {
   }
   const body = trailer.mesh()
   body.name = 'trailer'
-  body.material.clippingPlanes = boundaryPlanes
+  body.material.clippingPlanes = bounds
   return body
 }
 
@@ -290,11 +291,34 @@ export function vehicle(color: string, type: VehicleType) {
   let trailer: T.Mesh | undefined
   if (type === 'semi') trailer = tractorTrailer(model, color)
   else if (type === 'boxTruck' || type === 'dump') truck(model, type, color)
-  else if (type === 'trike') tricycle(model, color)
-  else standardVehicle(model, color, type)
+  else if (type === 'trike' || type === 'covered') {
+    tricycle(model, color)
+    if (type === 'covered') {
+      for (const x of [-1.4, 0.82])
+        for (const z of [-0.6, 0.6]) model.add(x, 1.6, z, 0.065, 1.44, 0.065, '#475462')
+      model.add(-0.29, 2.33, 0, 2.47, 0.12, 1.46, color)
+      model.add(-1.42, 1.82, 0, 0.07, 0.86, 1.23, color)
+    }
+  } else if (type === 'bike') {
+    for (const x of [-0.64, 0.64]) {
+      model.add(x, 0.3, 0, 0.6, 0.6, 0.15, '#292e37', 0, wheel)
+      model.add(x, 0.3, 0, 0.36, 0.36, 0.17, '#bcc2c7', 0, wheel)
+    }
+    model.add(0, 0.4, 0, 1.23, 0.17, 0.4, color)
+    model.add(0.55, 0.75, 0, 0.14, 0.76, 0.38, color)
+    model.add(0.49, 1.12, 0, 0.1, 0.09, 0.69, '#242730')
+    model.add(-0.29, 0.64, 0, 0.69, 0.27, 0.46, '#363638')
+    model.add(-0.14, 1.07, 0, 0.32, 0.61, 0.43, '#326998')
+    for (const side of [-1, 1]) {
+      model.add(0.15, 1.15, 0.24 * side, 0.62, 0.12, 0.11, '#326998')
+      model.add(0.08, 0.68, 0.21 * side, 0.16, 0.44, 0.13, '#343946')
+    }
+    model.add(-0.09, 1.47, 0, 0.28, 0.31, 0.29, '#e8b086')
+    model.add(-0.1, 1.59, 0, 0.39, 0.23, 0.38, '#ffbe3b')
+  } else standardVehicle(model, color, type)
   const car = model.mesh()
   if (trailer) car.add(trailer)
-  car.material.clippingPlanes = boundaryPlanes
+  car.material.clippingPlanes = bounds
   car.userData.vehicleType = type
   return car
 }

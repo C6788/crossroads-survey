@@ -1,428 +1,631 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ChevronLeft, ChevronRight, Download } from 'lucide-vue-next'
-import {
-  directions,
-  names,
-  phases,
-  phaseName,
-  phaseLabel,
-  phaseIndex,
-  observationTime,
-  starts,
-  rows,
-  num,
-  flowStatus,
-  exportRows,
-  cycle,
-} from '../survey'
+import { ref, computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { Download, Files, RotateCcw } from 'lucide-vue-next'
 import PhaseMap from '../components/PhaseMap.vue'
+import GridTable from '../components/GridTable.vue'
 import Dialog from '../components/Dialog.vue'
-import type { Direction } from '../survey/types'
+import {
+  survey,
+  rows,
+  classes,
+  moves,
+  directions,
+  arm,
+  clock,
+  preciseClock,
+  segments,
+  queues,
+  manual,
+  names,
+  summarize,
+  percent,
+  fmt,
+  inHour,
+  intervals,
+  download,
+  percentile,
+  mean,
+  round,
+  type Direction,
+} from '../survey'
+import { activeAt, queueAt } from '../survey/motion'
+const route = useRoute()
 const methods = [
-  {
-    title: '视频观测',
-    icon: 'camera',
-    desc: '记录信号与车流',
-    detail:
-      '固定机位拍摄路口，保持停止线、信号灯和车道都在画面里。回看视频，记录每个流向亮灯和切换的时刻，并分方向统计通过路口的车数。',
-  },
-  {
-    title: '排队测量',
-    icon: 'queue',
-    desc: '测量队尾距离',
-    detail:
-      '以停止线为起点，沿车道测量到队尾最后一辆车车尾的距离。逐周期记录红灯时的最长队列，分进口统计时段内的最大值，单位为米。',
-  },
-  {
-    title: '延误统计',
-    icon: 'timer',
-    desc: '统计停车时长',
-    detail:
-      '对样本车从停车到重新起步计时，同车多次停车的秒数相加，未停车记零。停车总秒数除以该时段的样本车数，得到车均停车延误。',
-  },
+  [
+    'camera',
+    '高空视频',
+    '逐车过线与转向',
+    'L5A、L5B 依次对齐至 17:00 和 17:50:10。按数据集标注归入 12 月 11 日，视频名含 12 月 4 日，原始日期及拼接间隔待核。原表有 3,310 条过线，筛去 28 条驶出和 46 条超时记录，得到 3,236 辆。车型、转向仅统计识别结果。',
+  ],
+  [
+    'queue',
+    '人工测量',
+    '每周期最长队列',
+    '记录红灯转绿时队尾距停止线的距离。西、南没有实测时刻，按周期序号对齐。北、东按记录时刻就近对照。缺失的右转数据留空。人工表与视频按相同编号对应。',
+  ],
+  [
+    'timer',
+    '速度与延误',
+    '50 米区间调查',
+    '区间平均速度为 180 除以平均行程秒数。视频逐车延误取行程时间减原表分进口自由流时间与零的较大值，人工表按 4.7 秒计算。人工共 102 条，7 条早于 17:00，1 条无时刻。综合结果沿用原表的 3,310 条过线权重。',
+  ],
+  [
+    '',
+    '信号推算',
+    '东 → 西 → 北 → 南',
+    '按已识别直行及左转过线时刻拟合，黄灯按 3 秒，独立右转不参与。整体命中 94.60%，北进口 64%，灯色为推算。L5B 起点重新校准，数据未提供真实逐秒相位。',
+  ],
+  [
+    '',
+    '调查方法总览',
+    '',
+    '使用 L5 高空视频获取过线、车型、转向和 50 米区间行程，人工记录队列与延误。点击各方法卡片查看详情。过线和车速按片段、跟踪编号、进口匹配。三维动画估计的缺失轨迹不会进入统计。视频名日期 12 月 4 日，与数据集日期 12 月 11 日不同。',
+  ],
 ]
-const route = useRoute(),
-  router = useRouter()
-const selected = ref<number | null>(null)
-const method = ref<number | null>(null)
-const direction = computed(() => directions.find((d) => d === route.query.approach))
-const filtered = computed(() =>
-  direction.value ? rows.filter((r) => r.direction === direction.value) : rows,
+const method = ref(-1),
+  segment = ref(0)
+const tabs = ['交通量', '车型', '转向', '车速', '排队长度', '延误']
+const tab = ref(0),
+  source = ref(0),
+  full = ref(false),
+  archive = ref(false)
+const filenames = Object.keys(survey.raw)
+const file = ref(filenames[0])
+const raw = computed(() =>
+  survey.raw[file.value]
+    .trimEnd()
+    .split(/\r?\n/)
+    .map((s) => s.split(',')),
 )
-const page = ref(1)
-const perPage = 4
-const pages = computed(() => Math.ceil(filtered.value.length / perPage))
-const shown = computed(() => filtered.value.slice((page.value - 1) * perPage, page.value * perPage))
+const approach = ref(''),
+  cls = ref(''),
+  turn = ref(''),
+  from = ref(''),
+  to = ref(''),
+  step = ref(5),
+  group = ref('进口'),
+  speedBin = ref(-1),
+  cycle = ref(0)
+function reset() {
+  approach.value = cls.value = turn.value = from.value = to.value = ''
+  group.value = '进口'
+  speedBin.value = -1
+  cycle.value = 0
+}
+function change(i: number) {
+  tab.value = i
+  source.value = 0
+  reset()
+}
 watch(
   () => route.fullPath,
   () => {
-    const at = filtered.value.findIndex((r) => r.period === route.query.period)
-    page.value = at < 0 ? 1 : Math.floor(at / perPage) + 1
+    const q = route.query
+    change(Math.max(0, tabs.indexOf(String(q.tab))))
+    approach.value = String(q.approach || '')
+    cls.value = String(q.cls || '')
+    turn.value = String(q.turn || '')
+    source.value = Number(q.source || 0)
+    full.value = q.full === '1'
+    from.value = String(q.from || '')
+    to.value = String(q.to || '')
+    method.value = q.methods ? 4 : -1
+    speedBin.value = q.bin == null ? -1 : Number(q.bin)
+    cycle.value = Number(q.cycle || 0)
   },
   { immediate: true },
 )
-function filter(approach?: Direction) {
-  page.value = 1
-  router.replace({ path: '/data', query: approach ? { approach } : {} })
+const hand = computed(() => tab.value === 5 && source.value === 1)
+const combined = computed(() => tab.value === 5 && source.value === 2)
+const queue = computed(() => tab.value === 4)
+const speed = computed(() => tab.value === 3 || tab.value === 5)
+const dirs = computed(() => directions.filter((d) => !approach.value || approach.value === d))
+const seconds = (s: string) => s.split(':').reduce((n, v) => n * 60 + Number(v), 0) * 60 - 61200
+const start = computed(() => (from.value ? seconds(from.value) : full.value ? (hand.value ? -600 : 0) : 0))
+const end = computed(() => (to.value ? seconds(to.value) : full.value ? 3720 : 3600))
+function matches(dir: Direction, t: number | null, c = '', m: string | null = null) {
+  if (!dirs.value.includes(dir) || (!full.value && t != null && !inHour(t))) return false
+  if (t === null) {
+    if (from.value || to.value || (hand.value && !full.value)) return false
+  } else if (t < start.value || t >= end.value) return false
+  return (!cls.value || cls.value === c) && (!turn.value || turn.value === (m ?? '未知'))
+}
+const vehicles = computed(() => {
+  const all = full.value
+    ? speed.value
+      ? [...survey.crossings.filter((r) => r.travel != null), ...survey.extra]
+      : survey.crossings
+    : rows
+  return all.filter(
+    (r) =>
+      matches(r.dir, r.time, r.cls, r.turn) &&
+      (speedBin.value < 0 || (r.speed != null && Math.min(6, Math.floor(r.speed / 5)) === speedBin.value)),
+  )
+})
+const timed = computed(() => vehicles.value.filter((r) => r.travel !== null))
+const samples = computed(() => manual.filter((r) => matches(r.dir, r.time, r.cls, r.turn)))
+const qrows = computed(() =>
+  queues.filter((q) => matches(q.dir, q.time) && (!cycle.value || cycle.value === q.index)),
+)
+const stat = computed(() => summarize(vehicles.value))
+const periods = computed(() => intervals(vehicles.value, step.value, start.value, end.value))
+const top = computed(() => intervals(vehicles.value, 15, start.value, end.value).sort((a, b) => b.n - a.n)[0])
+const categories = computed(() => (group.value === '车型' ? classes : dirs.value))
+const groups = computed(() =>
+  categories.value.map((c) => {
+    const a = vehicles.value.filter((r) => (group.value === '车型' ? c === r.cls : c === r.dir))
+    return { label: group.value === '车型' ? c : names[c as Direction], ...summarize(a) }
+  }),
+)
+const list = computed(() => (speed.value ? timed.value : vehicles.value))
+const trips = new Map(survey.trips.map((t) => [t.id, t]))
+function animation(r: (typeof rows)[number]) {
+  const t = trips.get(r.id)
+  if (!t || r.status !== '驶入') return [null, null, null, null, null]
+  return [
+    round(t.cross - r.time),
+    t.turn,
+    r.turn ? '实测' : '推算',
+    round(t.simTravel),
+    r.travel != null ? '实测' : '推算',
+  ]
+}
+function sampleStats(values: number[]) {
+  return [values.length, fmt(mean(values)), fmt(Math.max(...values)), fmt(percentile(values, 0.95))]
+}
+function compare(q: (typeof queues)[number]) {
+  if (q.aligned == null) return null
+  const t = q.aligned - 0.1
+  return round(queueAt(activeAt(survey, t), t).find((v) => v.dir === q.dir)!.m)
+}
+function meanColumn(values: (number | null)[]) {
+  return fmt(mean(values.filter((x): x is number => x !== null)))
 }
 </script>
 <template>
   <main class="data">
-    <h2>调查方法与信号相位</h2>
     <section class="how">
-      <button v-for="(m, i) in methods" :key="m.title" class="card method" @click="method = i">
-        <span class="illustration"><i :class="['sprite', m.icon]"></i></span>
-        <span
-          ><strong>{{ m.title }}</strong
-          ><small>{{ m.desc }}</small></span
+      <button class="method card" v-for="(m, i) in methods.slice(0, 3)" :key="m[1]" @click="method = i">
+        <i :class="['sprite', m[0]]"></i
+        ><span
+          ><strong>{{ m[1] }}</strong
+          ><small>{{ m[2] }}</small></span
         >
       </button>
-      <div class="card scheme">
+      <div class="scheme card">
         <div class="heading">
-          <h3>信号配时方案（4 相位）</h3>
-          <small>周期 {{ cycle }} s</small>
+          <button @click="method = 3"><strong>信号配时 · 推算</strong></button
+          ><select v-model="segment" aria-label="配时时段">
+            <option v-for="(s, i) in segments" :key="i" :value="i">
+              {{ clock(s.from) }} · {{ s.cycle }} s
+            </option>
+          </select>
         </div>
         <div class="phases">
-          <button v-for="(p, i) in phases" :key="i" @click="selected = i" :title="phaseLabel(i)">
-            <PhaseMap :phase="p" /><strong>{{ phaseName(i) }}</strong
-            ><small>{{ phaseLabel(i) }}</small>
-            <span class="length">
-              <i
-                ><b :style="{ flex: p.green }"></b><b :style="{ flex: p.yellow }"></b
-                ><b :style="{ flex: p.allRed }"></b
-              ></i>
-              {{ p.seconds }}s
-            </span>
+          <button v-for="p in segments[segment].phases" :key="p.direction" @click="method = 3">
+            <PhaseMap :phase="p" />{{ names[p.direction] }} · {{ p.green }} s
           </button>
         </div>
       </div>
     </section>
     <section class="card records">
-      <h2>交通调查数据集</h2>
-      <div class="heading tools">
-        <div class="filters">
-          <button :class="{ active: !direction }" @click="filter()">全部方向</button>
-          <button v-for="d in directions" :key="d" :class="{ active: direction === d }" @click="filter(d)">
-            {{ names[d] }}
+      <div class="heading wrap">
+        <h2>周五调查记录</h2>
+        <button class="link" @click="archive = !archive">
+          <Files />{{ archive ? '返回统计' : '查看原始 CSV' }}
+        </button>
+      </div>
+      <template v-if="archive">
+        <div class="tools">
+          <select v-model="file" aria-label="原始表格">
+            <option v-for="f in filenames" :key="f">{{ f }}</option></select
+          ><button class="link" @click="download(file.split('/').pop()!.slice(0, -4), survey.raw[file])">
+            <Download />下载原表
           </button>
         </div>
-        <button class="export" @click="exportRows(filtered)"><Download />导出 CSV</button>
-      </div>
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>观测时段</th>
-              <th>进口方向</th>
-              <th>信号相位</th>
-              <th>最大排队长度 (m)</th>
-              <th>平均延误 (s)</th>
-              <th>车流量 (辆/h)</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="r in shown"
-              :key="r.period + r.direction"
-              :class="{ highlight: route.query.period === r.period }"
-            >
-              <td>{{ r.period }}</td>
-              <td>{{ names[r.direction] }}</td>
-              <td>
-                <button @click="selected = phaseIndex(r.direction)">
-                  {{ phaseName(phaseIndex(r.direction)) }}
-                </button>
-              </td>
-              <td>{{ r.queue.toFixed(1) }}</td>
-              <td>{{ r.delay.toFixed(1) }}</td>
-              <td>{{ num(r.volume) }}</td>
-              <td>
-                <span
-                  class="status"
-                  :class="{ slow: r.delay >= 38, heavy: r.delay >= 45 }"
-                  title="示例分级按车均延误，38 秒起为缓行，45 秒起为拥堵"
-                  >{{ flowStatus(r) }}</span
+        <GridTable :title="file.split('/').pop()!" :head="raw[0]" :data="raw.slice(1)" />
+      </template>
+      <template v-else>
+        <div class="tabs">
+          <button v-for="(t, i) in tabs" :key="t" :class="{ chosen: tab === i }" @click="change(i)">
+            {{ t }}
+          </button>
+        </div>
+        <div class="tools">
+          <select v-if="tab === 5" v-model.number="source" aria-label="延误来源" @change="reset">
+            <option :value="0">视频调查</option>
+            <option :value="1">人工调查</option>
+            <option :value="2">综合调查 · 原表</option>
+          </select>
+          <select v-if="!combined && !queue" v-model="full" aria-label="统计范围" @change="reset">
+            <option :value="false">17:00–18:00</option>
+            <option :value="true">完整原表</option>
+          </select>
+          <select v-model="approach" aria-label="进口">
+            <option value="">全部进口</option>
+            <option v-for="d in directions" :key="d" :value="d">{{ names[d] }} · {{ arm(d) }}</option>
+          </select>
+          <template v-if="!combined">
+            <template v-if="!queue">
+              <select v-model="cls" aria-label="车型">
+                <option value="">全部车型</option>
+                <option
+                  v-for="c in [...new Set([...classes, ...(hand ? manual.map((r) => r.cls) : [])])]"
+                  :key="c"
                 >
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="pager">
-        <button aria-label="上一页" :disabled="page === 1" @click="page--"><ChevronLeft /></button>
-        <span>{{ page }} / {{ pages }} 页</span>
-        <button aria-label="下一页" :disabled="page === pages" @click="page++"><ChevronRight /></button>
-      </div>
+                  {{ c }}
+                </option>
+              </select>
+              <select v-model="turn" aria-label="转向">
+                <option value="">全部转向</option>
+                <option v-for="m in [...moves, '未知']" :key="m">{{ m }}</option>
+              </select>
+            </template>
+            <span
+              ><input
+                type="time"
+                v-model="from"
+                aria-label="起始时间"
+                :min="full ? '16:50' : '17:00'"
+                :max="full ? '18:02' : '18:00'" />
+              –
+              <input
+                type="time"
+                aria-label="结束时间"
+                v-model="to"
+                :min="full ? '16:50' : '17:00'"
+                :max="full ? '18:02' : '18:00'"
+            /></span>
+            <select v-if="[2, 3, 5].includes(tab) && !hand" v-model="group" aria-label="分组">
+              <option>进口</option>
+              <option>车型</option>
+            </select>
+            <select v-if="tab < 2" v-model.number="step" aria-label="统计间隔">
+              <option v-for="n in [1, 5, 15]" :key="n" :value="n">{{ n }} 分钟</option>
+            </select>
+          </template>
+          <button class="link" @click="reset"><RotateCcw />清除筛选</button>
+        </div>
+        <p v-if="end <= start" class="note">结束时间应晚于开始时间。</p>
+        <template v-if="queue">
+          <p class="note">
+            西、南按周期序号对齐，回放链接使用推算时刻。指定时段后只统计有实测时刻的记录。{{
+              cycle ? '当前显示第 ' + cycle + ' 周期。' : ''
+            }}
+          </p>
+          <GridTable
+            title="各进口排队长度 · 米"
+            :head="['进口', '周期数', '平均最大', '最长', 'P95', '直行均值', '左转均值', '右转均值']"
+            :data="
+              dirs.map((d) => {
+                const a = qrows.filter((q) => q.dir === d)
+                return [
+                  names[d],
+                  ...sampleStats(a.map((q) => q.max)),
+                  ...[0, 1, 2].map((i) => meanColumn(a.map((q) => q.values[i]))),
+                ]
+              })
+            "
+          />
+          <GridTable
+            title="人工排队记录"
+            :head="[
+              '进口',
+              '周期',
+              '记录时间',
+              '直行 m',
+              '左转 m',
+              '右转 m',
+              '最大 m',
+              '对齐时刻（推算）',
+              '模拟 m',
+              '来源',
+            ]"
+            :data="
+              qrows.map((q) => [
+                names[q.dir],
+                q.index,
+                q.time == null ? null : clock(q.time),
+                ...q.values,
+                q.max,
+                q.aligned == null ? null : clock(q.aligned),
+                compare(q),
+                q.source,
+              ])
+            "
+            :times="qrows.map((q) => (q.aligned == null ? q.time : q.aligned - 0.1))"
+          />
+        </template>
+        <template v-else-if="combined">
+          <p class="note">
+            按完整原表 3,310 条过线加权。西、东、南为人工样本，北为视频补充。与严格一小时的视频统计分开使用。
+          </p>
+          <GridTable
+            title="综合延误 · 原表"
+            :head="['统计范围', '样本', '交通量', '平均行程 s', '平均延误 s', '总延误 车·小时', '数据来源']"
+            :data="
+              survey.combined
+                .filter((r) => !approach || r.统计范围 === arm(approach))
+                .map((r) => [
+                  r.统计范围,
+                  r.样本数,
+                  r.交通量_辆,
+                  r.平均行程时间_s,
+                  r.平均延误_s,
+                  r.推算周五总延误_车小时,
+                  r.备注,
+                ])
+            "
+          />
+        </template>
+        <template v-else-if="hand">
+          <p class="note">
+            人工调查共 102 条。7 条早于 17:00，1 条缺少时间。北进口无人工样本。当前平均延误
+            {{ fmt(mean(samples.map((v) => v.delay))) }} 秒。
+          </p>
+          <GridTable
+            title="分进口人工延误"
+            :head="['进口', '样本数', '平均延误 s', '最大延误 s', 'P95 s']"
+            :data="
+              dirs.map((d) => [
+                names[d],
+                ...sampleStats(samples.filter((v) => v.dir === d).map((v) => v.delay)),
+              ])
+            "
+          />
+          <GridTable
+            title="人工抽样明细"
+            :head="['编号', '时间', '进口', '车型', '转向', '行程 s', '延误 s', '速度 km/h', '来源']"
+            :times="samples.map((r) => r.time)"
+            :data="
+              samples.map((r) => [
+                r.id,
+                r.time == null ? null : clock(r.time),
+                names[r.dir],
+                r.cls,
+                r.turn,
+                r.travel,
+                r.delay,
+                r.speed,
+                r.source,
+              ])
+            "
+          />
+        </template>
+        <template v-else>
+          <p class="note">
+            {{
+              full
+                ? speed
+                  ? '按原始测速表 1,584 条筛选，其中 5 条未匹配驶入车辆。'
+                  : '完整原表含驶出和超时记录。'
+                : '按过线时刻筛选驶入记录，动画推算值不计入统计。'
+            }}
+            当前 {{ vehicles.length }} 条 · 已知转向 {{ stat.known }} 条（{{ stat.coverage }}） · 测速
+            {{ stat.n }} 条（缺 {{ vehicles.length - stat.n }} 条）。{{
+              speedBin >= 0
+                ? '当前速度组 ' +
+                  speedBin * 5 +
+                  ' 至 ' +
+                  (speedBin === 6 ? '更高' : (speedBin + 1) * 5) +
+                  ' km/h。'
+                : ''
+            }}
+          </p>
+          <template v-if="tab === 0">
+            <div class="strip">
+              <span v-for="g in groups" :key="g.label"
+                >{{ g.label }} <b>{{ g.volume }}</b> <small>{{ percent(g.volume, stat.volume) }}</small></span
+              >
+            </div>
+            <p class="note" v-if="!full && !from && !to && stat.volume">
+              最高 15 分钟为 {{ top.label }}–{{ clock(top.end).slice(0, 5) }}，共 {{ top.n }} 辆 ·
+              高峰小时系数 {{ fmt(stat.volume / (4 * top.n), 3) }}
+            </p>
+            <GridTable
+              :title="step + ' 分钟交通量'"
+              :size="6"
+              :head="['时段', ...directions.map((d) => names[d]), '合计']"
+              :data="periods.map((p) => [p.label + '–' + clock(p.end).slice(0, 5), ...p.dirs, p.n])"
+              :times="periods.map((p) => p.start)"
+            />
+          </template>
+          <template v-if="tab === 1">
+            <GridTable
+              title="车型组成 · 辆"
+              :head="['车型', '合计', '占比', ...dirs.map((d) => names[d])]"
+              :data="
+                classes.map((c, i) => [
+                  c,
+                  stat.classes[i],
+                  percent(stat.classes[i], stat.volume),
+                  ...groups.map((g) => g.classes[i]),
+                ])
+              "
+            />
+            <GridTable
+              :title="step + ' 分钟车型分布'"
+              :size="5"
+              :head="['时段', ...classes]"
+              :data="
+                periods.map((p) => [
+                  p.label,
+                  ...summarize(vehicles.filter((r) => r.time >= p.start && r.time < p.end)).classes,
+                ])
+              "
+            />
+          </template>
+          <GridTable
+            v-if="tab === 2"
+            title="转向流量 · 辆及已知转向占比"
+            :head="[group, ...moves, '未知', '识别率']"
+            :data="
+              groups.map((g) => [
+                g.label,
+                ...g.turns.slice(0, 4).map((n) => n + ' · ' + percent(n, g.known)),
+                g.turns[4],
+                g.coverage,
+              ])
+            "
+          />
+          <template v-if="speed">
+            <p class="note">
+              50 米区间平均速度 {{ fmt(stat.speed) }} km/h · 视频平均延误 {{ fmt(stat.delay) }} s ·
+              逐车延误按分进口自由流时间计算，原表汇总另列。
+            </p>
+            <GridTable
+              v-if="tab === 3"
+              title="速度分布 · km/h"
+              :head="[group, '样本', '平均行程 s', '区间平均', '算术平均', '中位', '最低', '最高']"
+              :data="
+                groups.map((g) => [
+                  g.label,
+                  g.n,
+                  ...[g.travel, g.speed, g.avg, g.median, g.min, g.max].map((n) => fmt(n)),
+                ])
+              "
+            />
+            <GridTable
+              v-else
+              title="视频平均延误"
+              :head="[group, '样本', '平均延误 s', '平均行程 s']"
+              :data="groups.map((g) => [g.label, g.n, fmt(g.delay), fmt(g.travel)])"
+            />
+            <GridTable
+              v-if="tab === 5 || full"
+              title="视频原表对照 · 全片，独立于时段及车型筛选"
+              :head="['进口', '样本', '自由流 s', '平均行程 s', '平均延误 s', 'LOS']"
+              :data="
+                survey.video
+                  .filter((v) => dirs.some((d) => arm(d) === v.approach))
+                  .map((v) => [v.approach, v.sample_n, v.freeflow_s, v.mean_travel_s, v.mean_delay_s, v.LOS])
+              "
+            />
+          </template>
+          <GridTable
+            :title="tabs[tab] + '逐车明细'"
+            :head="[
+              '时间',
+              '进口',
+              '车型',
+              '转向',
+              '出口',
+              '方向',
+              '编号',
+              '上游时刻',
+              '行程 s',
+              '速度 km/h',
+              '延误 s',
+              '像素 X',
+              '像素 Y',
+              '动画过线偏差 s',
+              '动画转向',
+              '转向依据',
+              '动画行程 s',
+              '行程目标依据',
+            ]"
+            :times="list.map((r) => r.time)"
+            :simulated="list.map((r) => (r.status === '驶入' ? (trips.get(r.id)?.cross ?? null) : null))"
+            :data="
+              list.map((r) => [
+                preciseClock(r.time),
+                names[r.dir],
+                r.cls,
+                r.turn,
+                r.out ? names[r.out][0] + '出口' : null,
+                r.status,
+                r.id,
+                r.up == null ? null : preciseClock(r.up),
+                r.travel,
+                r.speed == null ? null : round(r.speed),
+                r.delay,
+                r.status === '未匹配' ? null : r.x,
+                r.status === '未匹配' ? null : r.y,
+                ...animation(r),
+              ])
+            "
+          />
+        </template>
+      </template>
     </section>
-    <Dialog v-if="method !== null" :title="methods[method].title" @close="method = null">
-      <p>{{ methods[method].detail }}</p>
-    </Dialog>
-    <Dialog
-      v-if="selected !== null"
-      :title="phaseName(selected) + ' · ' + phaseLabel(selected)"
-      @close="selected = null"
-    >
-      <PhaseMap :key="selected" :phase="phases[selected]" />
-      <p>
-        {{ observationTime(starts[selected]) }} 至
-        {{ observationTime(starts[selected] + phases[selected].seconds) }}，
-        {{ names[phases[selected].direction] }}直行和左转同时放行。绿灯 {{ phases[selected].green }} 秒， 黄灯
-        {{ phases[selected].yellow }} 秒，随后全红 {{ phases[selected].allRed }} 秒。
+    <Dialog v-if="method >= 0" :title="methods[method][1]" @close="method = -1">
+      <p>{{ methods[method][3] }}</p>
+      <p v-if="method === 3" v-for="p in segments[segment].phases" :key="p.direction">
+        {{ names[p.direction] }}　绿 {{ p.green }} s · 黄 {{ p.yellow }} s · 全红 {{ p.allRed }} s
       </p>
-      <button class="primary" @click="selected = (selected + 1) % 4">下一相位 <ChevronRight /></button>
     </Dialog>
   </main>
 </template>
 <style scoped>
-.data {
-  margin-top: clamp(24px, 4.2vh, 58px);
-}
 .how {
   display: grid;
-  grid-template-columns: repeat(3, 1fr) 3.15fr;
+  grid-template-columns: repeat(3, 1fr) 2fr;
   gap: var(--gap);
-  margin-top: 1.06rem;
-}
-.method,
-.scheme {
-  padding: clamp(12px, 1.34vw, 26px);
+  margin: var(--gap) 0;
 }
 .method {
   flex-direction: column;
-  align-items: stretch;
-  text-align: left;
-  justify-content: space-between;
-  gap: 0.82em;
+  gap: 0.45em;
 }
-.illustration {
-  background: #75bfdd;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  flex: 1;
-  min-height: 0;
+.method i {
+  width: 4.2em;
 }
-.method:nth-child(2) .illustration {
-  background: #ff7779;
-}
-.method:nth-child(3) .illustration {
-  background: #89d6a4;
-}
-.illustration i {
-  width: 77%;
-  transition: transform 0.3s;
-}
-.method:hover .sprite {
-  transform: translateY(-3px) rotate(-5deg) scale(1.05);
-}
-.method strong {
-  font-size: 1.15em;
-  font-weight: 600;
-}
-small {
-  font-size: 0.86rem;
-  color: #676c6f;
+.method small {
   display: block;
-  margin-top: 0.24em;
+  color: var(--muted);
+  margin-top: 0.3em;
 }
 .scheme {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  min-width: 0;
 }
-.scheme h3 {
-  font-size: 1.15rem;
+.scheme select {
+  font-size: 0.78em;
 }
 .phases {
-  margin-top: 1rem;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.56rem;
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.65em;
 }
 .phases button {
   display: block;
-  border-radius: 0.6em;
+  flex: 1;
+  font-size: 0.76em;
+  white-space: nowrap;
   min-width: 0;
 }
-.phases button:hover {
-  background: #f5faff;
+.phases canvas {
+  margin-bottom: 0.35em;
 }
-.phases strong {
-  display: block;
-  font-size: 0.98em;
-  margin: 0.7em 0 0.08em;
-  font-weight: 550;
-}
-.phases small {
-  font-size: 0.8rem;
-}
-.length {
-  font-size: 0.85em;
-  display: flex;
-  gap: 0.42em;
-  align-items: center;
-  margin-top: 0.7em;
-}
-.length i {
-  display: flex;
-  flex: 1;
-  background: #eee;
-  border-radius: 8px;
-  overflow: hidden;
-}
-.length b {
-  height: 0.8em;
-  background: #55b87c;
-}
-.length b:nth-child(2) {
-  background: #f6c64b;
-}
-.length b:last-child {
-  background: #e66259;
-}
-.records {
-  margin-top: var(--gap);
-  padding-bottom: 1em;
-}
-.tools {
-  margin: 1em 0;
-  flex-wrap: wrap;
-}
-.filters,
-.pager {
-  display: flex;
-  align-items: center;
-  gap: 0.6em;
-}
-.filters button,
-.export,
-.pager button {
-  border: 1px solid #e3e5e9;
-  padding: 0.4em 0.9em;
-  border-radius: 1.4em;
-  font-size: 0.95em;
-}
-.filters button.active {
-  color: #fff;
-  background: #62bde9;
-  border-color: #62bde9;
-}
-.export {
-  background: #ffda57;
-  border-color: #f6cd3b;
-  border-radius: 8px;
-  font-weight: 550;
-}
-.export:hover {
-  color: #43340e;
-  background: #ffc82c;
-}
-.scroll {
-  overflow: auto;
-}
-table {
-  width: 100%;
-  border: 1px solid #eee;
-  border-radius: 9px;
-  border-spacing: 0;
-  overflow: hidden;
-  text-align: left;
-  font-variant-numeric: tabular-nums;
-  font-size: 0.94em;
-  white-space: nowrap;
-}
-td,
-th {
-  padding: 0.65em 0.9em;
-  border-bottom: 1px solid #f0f0f0;
-}
-th {
-  background: #f8f9fa;
-  font-weight: 550;
-}
-tr:last-child td {
-  border-bottom: 0;
-}
-tbody tr:hover,
-.highlight {
-  background: #edf8ff;
-}
-.status {
-  font-size: 0.88em;
-  font-weight: 500;
-  padding: 0.12em 0.6em;
-  color: #267856;
-  background: #dff7e9;
-  border-radius: 5px;
-}
-.slow {
-  color: #976318;
-  background: #fff0c6;
-}
-.heavy {
-  color: #bd4534;
-  background: #ffe8e2;
-}
-.pager {
-  justify-content: center;
-  margin-top: 1em;
-  font-size: 0.93em;
-}
-.pager button {
-  padding: 0.35em;
-  border-radius: 8px;
-}
-@media (max-width: 930px) {
+@media (max-width: 1050px) {
   .how {
     grid-template-columns: repeat(3, 1fr);
   }
   .scheme {
     grid-column: 1/-1;
   }
-  .illustration i {
-    max-width: 110px;
+  .phases button {
+    max-width: 130px;
   }
-  .phases canvas {
-    max-width: 140px;
-    margin: auto;
+  .phases {
+    justify-content: space-evenly;
+  }
+  .method i {
+    width: 3em;
   }
 }
 @media (max-width: 600px) {
-  .data {
-    margin-top: 20px;
+  .method small {
+    display: none;
   }
   .how {
-    gap: 8px;
+    gap: 7px;
   }
-  .how .method {
-    padding: 7px;
+  .method {
+    font-size: 0.9rem;
   }
-  .method strong {
-    font-size: 14px;
-  }
-  .method small {
-    font-size: 11px;
-  }
-  .filters {
-    gap: 3px;
+  .scheme .heading {
     flex-wrap: wrap;
-  }
-  .filters button {
-    font-size: 12px;
-    padding: 0.4em 0.55em;
-  }
-  .phases {
-    gap: 4px;
-  }
-  .scheme h3 {
-    font-size: 14px;
-  }
-  .length {
-    font-size: 11px;
-    gap: 2px;
   }
 }
 </style>

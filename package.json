@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "npm run data && node scripts/test-replay.ts",
     "data": "node scripts/prepare-data.ts",
     "dev": "npm run data && vite",
     "build": "npm run data && vue-tsc --noEmit && vite build && node scripts/offline.mjs",

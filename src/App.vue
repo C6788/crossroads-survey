@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Maximize, Minimize, CircleHelp } from 'lucide-vue-next'
-import { survey } from './survey'
+
 import Dialog from './components/Dialog.vue'
 const help = ref(false)
 const full = ref(false)
@@ -18,7 +18,7 @@ async function toggleFull() {
         <i class="sprite traffic"></i>
         <div>
           <h1>十字路口交通调查</h1>
-          <small>校外交通调查展示平台<span v-if="survey.example"> · 示例数据</span></small>
+          <small>公常路 × 光侨路 · 周五 17:00–18:00</small>
         </div>
       </RouterLink>
       <nav aria-label="主导航">
@@ -44,15 +44,13 @@ async function toggleFull() {
         返回全景。
       </p>
       <p>
-        右转车辆走街角的专用道，不等主路信号。首页时钟对应实测时刻，倒计时按演示秒数计算。绿灯和全红间隔缩短至原来的三分之二，黄灯仍为 3 秒。
+        拖动时间轴或输入时间跳转。蓝色标记为 17:50:10 视频切换点。点击进口查看详情，缩小或使用全景按钮查看 200
+        米引道。
       </p>
       <p>
-        点击“调查方法总览”查看观测方式和四个信号相位。数据展示页可以按方向导出
-        CSV，成果分析页的图表可以点击查看对应记录。
+        车辆数、车型与已知转向来自过线记录。信号灯根据东、西、北、南的放行规律推算，北进口匹配率较低。屏幕车队、行人及缺失轨迹为模拟，统计仅使用调查记录。
       </p>
-      <p v-if="survey.example">
-        当前为演示用示例数据，模型中的车流用于说明通行过程。实际调查结果以小组现场记录为准。
-      </p>
+      <p>数据展示页可筛选、导出、查看调查方法及原表。点击图表或明细中的回放按钮可继续查阅。</p>
     </Dialog>
   </div>
 </template>

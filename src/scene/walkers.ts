@@ -1,26 +1,23 @@
+import {random,integer} from './peopleRandom'
 import * as T from 'three'
-import { phaseIndex } from '../survey'
-import { approaches } from './lanes'
+import { approaches, type CrossingHalf } from './lanes'
 import { pedestrian } from './models'
-import { createFootpaths, crossingHalfLength, type Waypoint } from './footpaths'
-import { demoCycle, demoPhases, signal } from './timing'
+import { createFootpaths, crossingLength, type Waypoint } from './footpaths'
 
 const shirts = ['#f6b13b', '#c94733', '#f3eee2', '#3882ae', '#389675', '#6560a4', '#de7552']
-const random = T.MathUtils.randFloat
-const maxCrossingSpeed = 2
-type Phase = ReturnType<typeof signal>
 
-// Only vehicles from the next clockwise arm miss this zebra on both
-// through and left turns. Use the preceding clearance once the last car exits.
-const protection = approaches.map((_, i) => {
-  const phase = phaseIndex(approaches[(i + 1) % 4].direction)
-  return { phase, end: demoPhases[(phase + 1) % 4].start }
-})
-function secondsAvailable(i: number, time: number, phase: Phase) {
-  const window = protection[i]
-  if (phase.index !== window.phase && !(phase.light !== 'green' && (phase.index + 1) % 4 === window.phase))
-    return 0
-  return (window.end - time + demoCycle) % demoCycle
+const maxCrossingSpeed = 2
+
+function halfCrossing(arm: number, half: CrossingHalf) {
+  const length = crossingLength(arm, half)
+  return {
+    length, seconds: 0, open: false, occupied: false,
+    update(available: number) {
+      this.seconds = available - 0.8
+      this.open = length <= maxCrossingSpeed * this.seconds
+      this.occupied = false
+    },
+  }
 }
 
 function startTrip(model: ReturnType<typeof pedestrian>, path: Waypoint[]) {
@@ -75,25 +72,25 @@ function sidewalkPace(w: Walker, walkers: Walker[], ux: number, uz: number) {
   return pace
 }
 
-export function createWalkers(scene: T.Scene) {
+export function createWalkers(scene: T.Scene, pool: ReturnType<typeof pedestrian>[] = []) {
+  pool.forEach(m=>m.person.visible=false)
   const route = createFootpaths()
-  const pool: ReturnType<typeof pedestrian>[] = []
+
   const walkers: Walker[] = []
   const entrances = approaches.flatMap((_, corner) =>
     [-1, 0, 1].map((side) => ({ corner, side, wait: random(0, 11) })),
   )
   const headway = approaches.map(() => [0, 0])
-  const crossings = approaches.map(() => ({
-    seconds: 0,
-    mainOpen: false,
-    mainOccupied: false,
+  const crossings = approaches.map((_, arm) => ({
+    inbound: halfCrossing(arm, 'inbound'),
+    outbound: halfCrossing(arm, 'outbound'),
     slipOccupied: false,
   }))
 
   function arrive(corner: number, side: number) {
     let model = pool.find(({ person }) => !person.visible)
     if (!model) {
-      model = pedestrian(shirts[T.MathUtils.randInt(0, shirts.length - 1)])
+      model = pedestrian(shirts[integer(0, shirts.length - 1)])
       model.person.name = 'pedestrian'
       scene.add(model.person)
       pool.push(model)
@@ -101,7 +98,7 @@ export function createWalkers(scene: T.Scene) {
     walkers.push(startTrip(model, route(corner, side)))
   }
 
-  function step(dt: number, time: number, phase: Phase, clear: boolean[], slipClear: boolean[]) {
+  function step(dt: number, windows: Record<CrossingHalf, number>[], slipClear: boolean[]) {
     for (const gate of entrances) {
       gate.wait -= dt
       if (gate.wait <= 0) {
@@ -110,9 +107,8 @@ export function createWalkers(scene: T.Scene) {
       }
     }
     crossings.forEach((state, arm) => {
-      state.seconds = secondsAvailable(arm, time, phase) - 0.8
-      state.mainOpen = clear[arm] && 2 * crossingHalfLength(arm) <= maxCrossingSpeed * state.seconds
-      state.mainOccupied = false
+      state.inbound.update(windows[arm].inbound)
+      state.outbound.update(windows[arm].outbound)
       state.slipOccupied = false
     })
     for (const gap of headway) {
@@ -135,15 +131,27 @@ export function createWalkers(scene: T.Scene) {
       const yaw = Math.atan2(dx, dz) - person.rotation.y
       person.rotation.y += T.MathUtils.clamp(Math.atan2(Math.sin(yaw), Math.cos(yaw)), -5 * dt, 5 * dt)
 
-      // Decide only at the curb. Once committed, keep walking to the far island.
+      // Recheck at the refuge, never stop in a traffic lane.
       if (crossing && !w.crossingSpeed) {
         if (crossing.kind === 'main') {
           const { arm } = crossing.track
-          const { mainOpen, seconds } = crossings[arm]
-          if (!mainOpen) continue
+          const { open, seconds } = crossings[arm][crossing.half]
+          if (!open) {
+            stride(0)
+            continue
+          }
           w.reaction -= dt
           if (w.reaction > 0 && remaining < maxCrossingSpeed * (seconds - 0.15)) continue
           w.crossingSpeed = Math.max(w.pace + 0.14, remaining / seconds)
+          // When both halves can be completed, set the pace from the curb
+          // so the walker reaches the refuge before the second light closes.
+          const after = path[next + 1]?.crossing
+          if (after?.kind === 'main' && after.track === crossing.track) {
+            const second = crossings[arm][after.half]
+            const throughPace = (remaining + second.length) / (second.seconds - 0.1)
+            if (second.open && throughPace <= maxCrossingSpeed)
+              w.crossingSpeed = Math.max(w.crossingSpeed, throughPace)
+          }
         } else {
           w.reaction -= dt
           if (w.reaction > 0) continue
@@ -155,7 +163,7 @@ export function createWalkers(scene: T.Scene) {
         }
       }
       if (crossing?.kind === 'slip') crossings[crossing.arm].slipOccupied = true
-      if (crossing?.kind === 'main') crossings[crossing.track.arm].mainOccupied = true
+      if (crossing?.kind === 'main') crossings[crossing.track.arm][crossing.half].occupied = true
 
       // A fractional final step can round exactly onto a waypoint.
       const length = Math.max(remaining, 1e-7)
@@ -172,7 +180,6 @@ export function createWalkers(scene: T.Scene) {
       if (remaining - travel > 1e-7) continue
       person.position.x = x
       person.position.z = z
-      if (crossing?.kind === 'main') crossing.track.reserved = false
       const detour = visit?.()
       if (detour) path.splice(next + 1, 0, ...detour)
       release?.()
@@ -182,6 +189,8 @@ export function createWalkers(scene: T.Scene) {
       if (w.next === path.length) {
         person.visible = false
         walkers.splice(i, 1)
+      } else if (crossing?.kind === 'main' && path[w.next].crossing?.kind === 'main') {
+        w.reaction = 0
       } else if (path[w.next].crossing) {
         w.reaction = random(0.25, 1.3)
         stride(0)
@@ -189,5 +198,5 @@ export function createWalkers(scene: T.Scene) {
       }
     }
   }
-  return { step, crossings }
+  return { step, crossings, pool }
 }
