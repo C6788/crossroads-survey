@@ -18,6 +18,7 @@ import {
   percent,
   num,
 } from '../survey'
+import SignalReview from '../components/SignalReview.vue'
 import SurveyChart from '../components/SurveyChart.vue'
 import Dialog from '../components/Dialog.vue'
 const tab = ref(0),
@@ -83,7 +84,7 @@ const metrics = [
     '共有 ' + totals.known + ' 条已知转向，除以 ' + rows.length + ' 条驶入记录。未识别车辆只在动画中补全。',
   ],
 ]
-const cats = ['交通量', '车型', '转向', '车速', '排队长度', '延误与服务水平']
+const cats = ['交通量', '车型', '转向', '车速', '排队长度', '延误与服务水平', '配时与复现']
 const charts = [
   '每分钟交通量',
   '各进口驶入量',
@@ -104,7 +105,7 @@ const notes = [
   '占比以全部驶入车辆为分母。流向图只绘制已识别转向。',
   '以 50 米区间行程时间计算。最后一组包含 30 km/h 及以上车辆。',
   '各进口独立编号，横轴相同序号不代表同一时刻。',
-  '人工样本仅含时段内的 94 条，北进口无人工样本。服务水平按原表全片口径列出，A 至 F 依次表示延误程度增加。',
+  '人工样本仅含时段内的 94 条，南进口无人工样本。服务水平按原表全片口径列出，A 至 F 依次表示延误程度增加。',
 ]
 const maxFlow = byDir.reduce((a, b) => (a.volume > b.volume ? a : b))
 const slow = byDir.reduce((a, b) => (a.speed < b.speed ? a : b))
@@ -133,7 +134,7 @@ const text = [
     (rows.length - totals.known) +
     ' 辆保留为未知。右转零记录不代表没有右转需求。',
   names[slow.dir] + '区间平均速度最低，为 ' + fmt(slow.speed) + ' km/h，基于 ' + slow.n + ' 个样本。',
-  names[longest.dir] + '排队最长，实测 ' + longest.max + ' 米。西、南两侧部分时刻需要依据周期推算。',
+  names[longest.dir] + '排队最长，实测 ' + longest.max + ' 米。东、北两侧部分时刻需要依据周期推算。',
   names[worst.dir] +
     '视频平均延误最高，为 ' +
     fmt(worst.delay) +
@@ -184,15 +185,16 @@ const differences = computed(() =>
           {{ cat }}
         </button>
       </div>
-      <div class="charts">
+      <SignalReview v-if="tab === 6" :dir="dir" />
+      <div v-else class="charts">
         <div v-for="k in [tab * 2, tab * 2 + 1]" :key="k">
           <h3>{{ charts[k] }}</h3>
           <SurveyChart :kind="k" :dir="dir" />
         </div>
       </div>
-      <p class="note">{{ notes[tab] }}</p>
+      <p v-if="tab !== 6" class="note">{{ notes[tab] }}</p>
     </section>
-    <section class="card findings">
+    <section v-if="tab !== 6" class="card findings">
       <h3>全路口调查发现</h3>
       <p>{{ text[tab] }}</p>
       <p v-if="tab === 5">{{ differences }}。</p>

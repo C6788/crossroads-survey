@@ -285,15 +285,15 @@ const hover = ref('')
           </path>
         </g>
         <text
-          :x="[28, 176, 326, 176][i]"
-          :y="[155, 20, 155, 285][i]"
+          :x="[326, 176, 28, 176][i]"
+          :y="[155, 285, 155, 20][i]"
           text-anchor="middle"
           :fill="colors[i]"
           font-size="13"
           font-weight="600"
         >
           {{ names[g.dir] }}
-          <tspan :x="[28, 176, 326, 176][i]" dy="15">{{ g.known }}</tspan>
+          <tspan :x="[326, 176, 28, 176][i]" dy="15">{{ g.known }}</tspan>
         </text>
       </g>
     </svg>

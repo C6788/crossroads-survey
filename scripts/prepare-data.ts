@@ -1,3 +1,4 @@
+import { planPeople } from './people.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { loadFriday } from './friday.ts'
@@ -18,6 +19,7 @@ const survey = loadFriday()
 const signalReport = fitSignals(survey)
 console.log(signalReport)
 planTrips(survey)
+planPeople(survey)
 const { trips, rows, windows, segments, queues } = survey
 const source = new Map(rows.map((v) => [v.id, v]))
 assert.equal(trips.length, rows.length)
@@ -45,12 +47,63 @@ for (const cars of lanes.values()) {
 }
 assert(gap >= 0)
 console.log('最小同车道跟车间距', round(gap))
+const errors = trips.map((v) => Math.abs(v.cross - v.target))
+const turns = trips.filter((v) => v.turn === '掉头')
 const out = [
   '# 周五回放检验',
+  '',
+  '## 与优化前版本 c25aef7 对照',
+  '',
+  '按确认后的方向比较，arm1 至 arm4 依次对应东、南、西、北。旧版标为北的 arm2 现标为南。12 月 6 日的配时图用于周五回放，不能证明周五实际灯色。',
+  '',
+  '旧版直左命中 1453/1536，留出命中 256/270。新版分进口结果见下表。旧版过线误差中位数 0.13 秒、P95 1.78 秒，新版为 ' +
+    round(percentile(errors, 0.5)) +
+    ' 秒和 ' +
+    round(percentile(errors, 0.95)) +
+    ' 秒。旧版模拟平均行程 37.82 秒、区间速度 4.76 km/h、平均延误 31.25 秒。排队配对 82 条，平均绝对误差 12.29 米。新旧版配对周期略有差别。',
   '',
   '## 信号拟合',
   '',
   signalReport,
+  '',
+  '南进口 34 条未命中中，21 条行程不足 10 秒，2 条为 10 至 15 秒，11 条没有行程。无法据此判定误识别或实际闯灯。西进口较旧版少命中 2 条，南进口多命中 2 条。',
+  '',
+  '## 行人配时与独立右转',
+  '',
+  '12 月 6 日的三轮行人图按各自起点和机动车图使用相同校时量。经方向复核，三轮均交换南进与南出的整段行人配时，其他方向与机动车配时不变。第二轮回放 17:17:25 至 17:17:50 为南进红灯、南出绿灯。各轮原图可在网页「信号配时 → 行人」展开对照。南出按 0.01 秒间隔检查车身占用。行人等车尾驶离且过街期间有足够空隙再起步，前后各预留 0.3 秒。',
+  '',
+  '车头在让行线前 3 米内、低于 0.5 米/秒持续 6 秒以上的独立右转等待共 ' +
+    survey.yields.length +
+    ' 次。其中 ' +
+    survey.yields.filter((e) => e.walkers.length).length +
+    ' 次安排了模拟行人。在最终坐标上每 0.1 秒用带余量的车身矩形核查行人路径。行人出现与右转等待原因均为动画推算，不改变车辆原始记录。',
+  '',
+  '|车辆|进口|等待开始|等待结束|秒|模拟过街人数|',
+  '|---|---|---|---|---:|---:|',
+  ...survey.yields.map((e) =>
+    [
+      '',
+      e.id,
+      names[e.dir],
+      preciseClock(e.start),
+      preciseClock(e.end),
+      round(e.end - e.start),
+      e.walkers.length,
+      '',
+    ].join('|'),
+  ),
+  '',
+  '## 掉头记录',
+  '',
+  '共 ' + turns.length + ' 条，均来自原始转向识别。未知转向不生成掉头，轨迹为模拟。识别是否准确仍需查视频。',
+  '',
+  '|车辆|进口|车型|调查过线|动画过线|',
+  '|---|---|---|---|---|',
+  ...turns.map((v) =>
+    ['', v.id, names[v.dir], source.get(v.id)!.cls, preciseClock(v.target), preciseClock(v.cross), ''].join(
+      '|',
+    ),
+  ),
   '',
   '## 动画过线与行程时间',
   '',
@@ -160,7 +213,7 @@ for (const dir of directions) {
 }
 out.push(
   '',
-  '西、南用周期序号，北、东在 95 秒内就近匹配未使用的放行起点。相同方向最长队尾与停止线间距计入模拟值，排队阈值为 0.5 m/s。调查表参与校准，误差为拟合结果。',
+  '东、北用周期序号，南、西按原始时钟与校时后还原的放行起点在 95 秒内按序配对，先最大化配对数再最小化总时差。相同方向最长队尾与停止线间距计入模拟值，排队阈值为 0.5 m/s。调查表参与校准，误差为拟合结果。',
   '',
   '## 信号时间表（推算）',
   '',
@@ -230,7 +283,7 @@ for (const v of trips.filter((v) => delta(v) > 10).sort((a, b) => delta(b) - del
     ].join('|'),
   )
 }
-console.log(out.slice(5, 22).join('\n'))
+console.log('过线误差 P95', round(percentile(errors, 0.95)), '队列平均绝对误差', round(queueError))
 mkdirSync('public/data', { recursive: true })
 writeFileSync('public/data/survey.json', JSON.stringify(survey))
 writeFileSync('survey/周五回放检验.md', out.join('\n') + '\n')

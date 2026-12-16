@@ -12,8 +12,8 @@ function mainRoute(road: Approach, lane: Lane, movement: 'left' | 'straight' | '
   // lateral slope at both ends even when the two arms have different widths.
   const span = 2 * (road.stop - zebraOffset - zebraWidth / 2)
   const shift = lane.straightExit - lane.center
-  const uStart = -road.stop + 10
-  const radius = (lane.center + road.throughStart + 2.5 * road.laneWidth) / 2
+  const uStart = -road.stop + 11
+  const radius = (lane.center + road.throughStart + (road.outbound - 1.5) * road.laneWidth) / 2
   function pose(x: number) {
     if (movement === 'uturn') {
       const arc = Math.min(Math.PI, Math.max(0, (x - uStart) / radius))

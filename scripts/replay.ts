@@ -57,7 +57,7 @@ function slots(s: Survey, dir: Direction) {
     .filter((w) => w.direction === dir)
     .map((w) => ({
       from: Math.max(s.segments[w.segment].from, w.start),
-      to: Math.min(w.end - 0.55, w.start + w.green + w.yellow - 1.65),
+      to: Math.min(w.end - 0.55, w.start + w.green + w.yellow - 1.6),
       queue: s.queues.find((q) => q.dir === dir && q.aligned === w.start)?.values || [],
     }))
     .filter((w) => w.from < w.to)
@@ -87,7 +87,7 @@ function service(s: Survey, dir: Direction, tuning: Map<number, number>) {
     if (!turn) {
       const candidates = pool(turns, row)
       const main = candidates.filter((v) => v.turn !== '右转' && v.turn !== '掉头')
-      turn = Math.abs(wait) > 4 ? '右转' : draw(main.length ? main : candidates, rand).turn!
+      turn = Math.abs(wait) > 4 ? '右转' : main.length ? draw(main, rand).turn! : '右转'
       // Leave room for the known left turns on the west's single turn lane.
       if (
         turn === '左转' &&
@@ -125,8 +125,9 @@ function service(s: Survey, dir: Direction, tuning: Map<number, number>) {
         // Keep more vehicles on one lane where surveyors observed a long queue.
         const hasDelay = row.travel && row.travel > 18
         const arrival = time - (row.travel ?? 0)
-        const tailArrival = tail ? tail.cross - tail.duration : -Infinity
-        const pressure = hasDelay ? clamp((tailArrival + 1.2 - arrival) * 0.09, 0, 4) : 0
+        const before = wave.filter((v) => !estimated.has(v.id))
+        const tailArrival = before.reduce((last, v) => Math.max(last, v.cross - v.duration), -Infinity)
+        const pressure = hasDelay ? clamp((tailArrival + 1.2 - arrival) * 0.18, 0, 12) : 0
         const priority =
           queue &&
           used < queue &&
@@ -137,7 +138,9 @@ function service(s: Survey, dir: Direction, tuning: Map<number, number>) {
               ? 1.5
               : 1
             : 0
-        const space = hasDelay && used > 42 ? 2 : 0
+        const space = hasDelay && used > 38 ? 4 + (used - 38) * 0.08 : 0
+        const heavyTurn = turn === '左转' && lengths[body] >= 7
+        const turnCost = heavyTurn && i !== choices.at(-1) ? 2 : 0
         // Compare several concentration levels for the longest observed lane.
         const favor = queue && i === choices[0] && used < queue && desired - phase.from < 40 ? weight : 0
         return {
@@ -149,7 +152,8 @@ function service(s: Survey, dir: Direction, tuning: Map<number, number>) {
             rand() * 0.16 -
             priority +
             space +
-            pressure -
+            pressure +
+            turnCost -
             favor,
         }
       })
@@ -201,8 +205,18 @@ function trajectory(car: Trip, leader: Trip | undefined, stopGap: number, queued
   const { cross, duration, turn } = car
   const bypass = turn === '右转'
   const route = routeFor(car.dir, car.lane, turn)
-  const cruise = bypass ? 6.6 : 8.4
-  const accel = lengths[car.body] > 7 ? 1.75 : 2.5
+  const cruise = bypass ? 6.6 : turn === '掉头' ? 4.7 : turn === '左转' ? 7.5 : 8.4
+  const accel = {
+    car: 2.5,
+    van: 2.25,
+    dump: 1.8,
+    semi: 1.55,
+    boxTruck: 1.7,
+    bus: 1.6,
+    trike: 1.9,
+    bike: 2.65,
+    covered: 1.8,
+  }[car.body]
   const brake = 3.2
   const q = clamp(queued, 0.85, 45)
   const stopped = duration > 10
@@ -217,7 +231,29 @@ function trajectory(car: Trip, leader: Trip | undefined, stopGap: number, queued
       ? remaining / approach + brakeTime / 2
       : Math.sqrt((2 * remaining) / brake)
   const halt = Math.min(release, cross - duration + braking)
-  const fast = clamp(50 / duration, 5.2, 13)
+  const fast = clamp(50 / duration, 4.7, turn === '掉头' ? 5.4 : turn === '左转' ? 9.5 : bypass ? 8.5 : 13)
+  // Stop at the slip crossing after a gradual rolling approach. Use the recorded
+  // 50 m time, limiting stationary time rather than adding extra delay.
+  const yieldTime = clamp((duration - 10) * 0.68, 0, 11)
+  const extra = clamp((duration - 30) * 0.45, 0, 9)
+  const rolling = Math.max(1, duration - yieldTime - launch - roll - extra)
+  const v0 = (50 - q) / (rolling - 0.75)
+  function slipApproach(dt: number) {
+    if (dt >= 0) {
+      // A slow second approach after queuing upstream of the pedestrian crossing.
+      let t = dt
+      if (extra > 0) {
+        const mid = rolling * 0.65
+        if (dt >= mid && dt < mid + extra) t = mid
+        else if (dt >= mid + extra) t -= extra
+      }
+      const left = Math.max(0, rolling - t)
+      return -q - v0 * (left < 1.5 ? (left * left) / 3 : left - 0.75)
+    }
+    const decel = clamp((10 - v0) / 2.4, 0, 6)
+    const back = Math.min(-dt, decel)
+    return -50 - v0 * back - 1.2 * back * back - Math.max(0, -dt - decel) * Math.max(v0, 10)
+  }
   const blend = (t: number, v: number) => {
     const delta = cruise - v
     const secs = Math.abs(delta) / 2.3
@@ -226,6 +262,7 @@ function trajectory(car: Trip, leader: Trip | undefined, stopGap: number, queued
   function path(t: number) {
     const u = t - cross
     if (!stopped) return u <= 0 ? fast * u : blend(u, fast)
+    if (bypass && q < 3 && t < release) return slipApproach(t - cross + duration)
     if (t < halt) {
       const left = halt - t
       return -q - (left < brakeTime ? (brake * left * left) / 2 : approach * (left - brakeTime / 2))
@@ -233,7 +270,9 @@ function trajectory(car: Trip, leader: Trip | undefined, stopGap: number, queued
     const x = Math.max(0, t - release)
     return -q + (x < cruise / accel ? 0.5 * accel * x * x : cruise * (x - cruise / accel / 2))
   }
-  const begin = Math.floor(Math.min(halt - 30, cross - 45, leader ? leader.cross - 40 : Infinity))
+  const begin = Math.floor(
+    Math.min(cross - duration - 35, halt - 30, cross - 45, leader ? leader.cross - 40 : Infinity),
+  )
   const finish = route.finish - route.stop + lengths[car.body]
   let first = 0,
     at50 = NaN,
@@ -250,7 +289,7 @@ function trajectory(car: Trip, leader: Trip | undefined, stopGap: number, queued
         lengths[leader.body] -
         stopGap
       // Differentiable minimum smooths the transition into car following.
-      const width = d < -22 ? Math.min(26, 4 + (-22 - d) * 0.6) : 4
+      const width = d < -50 ? Math.min(24, 4 + (-50 - d) * 0.55) : 4
       d = Math.min(d, bound) - Math.max(0, width - Math.abs(d - bound)) ** 2 / (4 * width)
     }
     d = round(Math.max(d, last))
@@ -284,6 +323,7 @@ function schedule(
   dir: Direction,
   tuning: Map<number, number>,
   shifts = new Map<string, number>(),
+  adjustments = new Map<number, number>(),
 ) {
   const result: Trip[] = []
 
@@ -298,7 +338,11 @@ function schedule(
       const reference = slot.queue[idx]
       const weight = tuning.get(slot.from) ?? 0
       const gap = reference
-        ? clamp((dir === 'W' ? 0.75 : 1.7) + reference / 92 + weight * 0.38, 1.1, 3.45)
+        ? clamp(
+            (dir === 'E' ? 0.5 : 1.7) + reference / 92 + weight * 0.38 + (adjustments.get(slot.from) ?? 0),
+            1.05,
+            3.85,
+          )
         : 1.45
       if (!prev || prev.cross < slot.from - 1 || car.cross - car.duration > slot.from + 5) queued = 0
       if (prev)
@@ -334,7 +378,7 @@ function smooth(car: Trip) {
   let sum = 0,
     up = 0
   const distance = (i: number) => position(car, i / 5).d
-  const radius = 8
+  const radius = 7
   for (let i = start - radius; i < start + radius; i++) sum += distance(i)
   for (let i = start; i <= end; i++) {
     sum += distance(i + radius)
@@ -367,7 +411,7 @@ function calibrate(s: Survey) {
     const scores = new Map<number, number>()
     const qs = s.queues.filter((q) => q.dir === dir && q.aligned != null)
     const known = new Set(s.rows.filter((r) => r.travel).map((r) => r.id))
-    for (const weight of [0, -1.2, 1.5, 3, 5.5]) {
+    for (const weight of [0, -1.2, 0.7, 1.5, 2, 3, 4, 5.5, 8]) {
       const cars = schedule(s, dir, new Map(qs.map((q) => [q.aligned!, weight])))
       for (const q of qs) {
         const t = q.aligned!
@@ -384,8 +428,8 @@ function calibrate(s: Survey) {
           subset.reduce(
             (sum, v) =>
               sum +
-              0.15 * Math.abs(v.cross - v.target) +
-              (known.has(v.id) ? 0.035 * Math.abs(v.simTravel - v.duration) : 0),
+              0.25 * Math.abs(v.cross - v.target) +
+              (known.has(v.id) ? 0.08 * Math.abs(v.simTravel - v.duration) : 0),
             0,
           )
         if (score < (scores.get(t) ?? Infinity)) {
@@ -395,19 +439,49 @@ function calibrate(s: Survey) {
       }
     }
   }
-  return tuning
+  // Refine standstill gaps after lane allocation. Score the final smoothed trajectories.
+  const adjustments = new Map<number, number>()
+  for (const dir of bearings) {
+    const qs = s.queues.filter((q) => q.dir === dir && q.aligned != null)
+    const scores = new Map<number, number>()
+    for (const gap of [0, -0.45, 0.45, -1, 1, -2, 2]) {
+      const cars = schedule(s, dir, tuning, new Map(), new Map(qs.map((q) => [q.aligned!, gap])))
+      cars.forEach(smooth)
+      for (const q of qs) {
+        const t = q.aligned!
+        const wave = cars.filter((v) => v.cross >= t && v.cross < t + 60)
+        const error = Math.abs(queueAt(cars, t - 0.1)[bearings.indexOf(dir)].m - q.max)
+        const score =
+          error +
+          wave.reduce((n, v) => {
+            const light = locate(v.cross, s.windows, s.segments)
+            return (
+              n +
+              (v.turn !== '右转' && (light.w.direction !== dir || light.light === 'red') ? 150 : 0) +
+              0.45 * Math.abs(v.cross - v.target) +
+              0.03 * Math.abs(v.simTravel - v.duration)
+            )
+          }, 0)
+        if (score < (scores.get(t) ?? Infinity)) {
+          scores.set(t, score)
+          adjustments.set(t, gap)
+        }
+      }
+    }
+  }
+  return { tuning, adjustments }
 }
-export function planTrips(s: Survey, shifts = new Map<string, number>(), pass = 0, tuning = calibrate(s)) {
-  s.trips = bearings.flatMap((dir) => schedule(s, dir, tuning, shifts))
+export function planTrips(s: Survey, shifts = new Map<string, number>(), pass = 0, config = calibrate(s)) {
+  s.trips = bearings.flatMap((dir) => schedule(s, dir, config.tuning, shifts, config.adjustments))
   s.trips.forEach(smooth)
   s.trips.sort((a, b) => a.start - b.start)
   s.snapshots = Array.from({ length: 361 }, (_, i) =>
     s.trips.flatMap((r, j) => (r.start < (i + 1) * 10 && r.end >= i * 10 ? [j] : [])),
   )
   const blocked = conflicts(s)
-  if (blocked.length && pass < 6) {
-    for (const [, later] of blocked) shifts.set(later.id, (shifts.get(later.id) ?? 0) + 1.45)
-    planTrips(s, shifts, pass + 1, tuning)
+  if (blocked.length && pass < 18) {
+    for (const [, later] of blocked) shifts.set(later.id, (shifts.get(later.id) ?? 0) + 1.7)
+    planTrips(s, shifts, pass + 1, config)
   } else if (blocked.length) throw Error('无法消解交叉路径冲突 ' + blocked.length)
 }
 export function queueSample(s: Survey, dir: Direction, t: number) {

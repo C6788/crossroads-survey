@@ -170,6 +170,8 @@ export function loadFriday(): Survey {
     windows: [],
     trips: [],
     snapshots: [],
+    people: [],
+    yields: [],
     raw,
   }
 }

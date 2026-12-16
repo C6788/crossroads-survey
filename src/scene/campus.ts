@@ -1,7 +1,7 @@
-import {random,integer,unit} from './peopleRandom'
+import {random,integer,unit} from './peopleRandom.ts'
 import { CubicBezierCurve, MathUtils, QuadraticBezierCurve, Vector2 } from 'three'
-import { approaches, edge } from './lanes'
-import { bend, radius, slipWidth } from './slip'
+import { approaches, edge } from './lanes.ts'
+import { bend, radius, slipWidth } from './slip.ts'
 
 type Point = { x: number; z: number }
 type Pair = [number, number]

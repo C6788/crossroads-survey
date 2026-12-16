@@ -1,7 +1,7 @@
 export type Direction = 'E' | 'S' | 'W' | 'N'
 export const bearings: Direction[] = ['N', 'E', 'S', 'W']
-export const directions: Direction[] = ['W', 'N', 'E', 'S']
-export const order: Direction[] = ['E', 'W', 'N', 'S']
+export const directions: Direction[] = ['E', 'S', 'W', 'N']
+export const order: Direction[] = ['W', 'E', 'S', 'N']
 export const moves = ['直行', '左转', '右转', '掉头'] as const
 export type Turn = (typeof moves)[number]
 export const names = { E: '东进口', W: '西进口', S: '南进口', N: '北进口' }
@@ -25,6 +25,8 @@ export interface Phase {
   allRed: number
 }
 export interface Segment {
+  plan: number
+  shift: number
   from: number
   until: number
   cycle: number
@@ -87,7 +89,23 @@ export interface Trip {
   simTravel: number
 }
 export type Raw = Record<string, string>
+export interface PedTrip {
+  start: number
+  end: number
+  paint: number
+  points: number[]
+  actions: { start: number; action: import('../scene/campus.ts').Activity }[]
+}
+export interface YieldEvent {
+  id: string
+  dir: Direction
+  start: number
+  end: number
+  walkers: number[]
+}
 export interface Survey {
+  people: PedTrip[]
+  yields: YieldEvent[]
   date: string
   cut: number
   crossings: Observation[]

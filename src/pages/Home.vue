@@ -33,6 +33,7 @@ import {
   inHour,
   type Direction,
 } from '../survey'
+import { plans } from '../survey/signals'
 import { queueAt } from '../survey/motion'
 const canvas = ref<HTMLCanvasElement>(),
   labels = ref<HTMLElement>(),
@@ -43,6 +44,9 @@ const playing = ref(true),
   live = ref(false),
   unavailable = ref(false)
 const selected = ref<Direction | null>(null)
+const yielding = computed(() =>
+  survey.yields.find((e) => e.walkers.length && e.start <= now.value && e.end > now.value),
+)
 const phase = computed(() => signal(now.value))
 const status = shallowRef(queueAt([], 0))
 const visible = computed(() => selected.value || live.value)
@@ -251,7 +255,7 @@ onBeforeUnmount(() => {
         <div class="scale">
           <span v-for="m in [0, 50, 100, 150, 200]" :key="m">{{ m }} m</span>
         </div>
-        <p v-if="selected === 'N'">北进口灯色与已知直左过线记录匹配 64%，请结合原表查看。</p>
+        <p v-if="selected === 'S'">南进口直行与左转命中 66/100。南侧行人灯已按复核方向显示，行人等车辆驶离后再过街。</p>
         <p v-if="selected && reference">
           人工记录 · 第 {{ reference.index }} 周期
           {{ reference.time == null ? '（时刻推算）' : clock(reference.time) }} · {{ reference.max }} m
@@ -299,8 +303,13 @@ onBeforeUnmount(() => {
               : names[phase.w.direction] + ' · ' + lightNames[phase.light] + ' ' + phase.left + ' s'
           }}</strong>
           <div>
-            <i class="lamp" :class="phase.light"></i>推算信号 ·
-            {{ survey.segments[phase.w.segment].cycle + ' s' }}
+            <i class="lamp" :class="phase.light"></i>
+            <span v-if="yielding">{{ names[yielding.dir][0] }}侧右转礼让 · 模拟</span>
+
+            <span v-else
+              >{{ plans[survey.segments[phase.w.segment].plan].name }}推算 ·
+              {{ survey.segments[phase.w.segment].cycle + ' s' }}</span
+            >
           </div>
         </div>
         <input

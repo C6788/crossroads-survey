@@ -3,7 +3,7 @@ import { activeAt, position } from '../src/survey/motion.ts'
 import { routeFor } from '../src/scene/routes.ts'
 
 // Oriented rectangles in world space, with a small buffer for sampling.
-function box(trip: Trip, d: number) {
+export function box(trip: Trip, d: number) {
   const path = routeFor(trip.dir, trip.lane, trip.turn)
   const L = lengths[trip.body]
   const p = path.pose(path.stop + d - L / 2)

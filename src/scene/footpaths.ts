@@ -1,9 +1,8 @@
-import {random,integer,unit} from './peopleRandom'
-import { createParkRoutes, type ParkPoint } from './campus'
+import { random, integer, unit } from './peopleRandom.ts'
+import { createParkRoutes, type ParkPoint } from './campus.ts'
 import { MathUtils } from 'three'
-import { approaches, edge, zebraOffset, type CrossingHalf } from './lanes'
-import { arcLength, bend, slipCrossing, slipPose, slipWidth } from './slip'
-
+import { approaches, edge, zebraOffset, type CrossingHalf } from './lanes.ts'
+import { arcLength, bend, slipCrossing, slipPose, slipWidth } from './slip.ts'
 
 const sign = () => (unit() < 0.5 ? -1 : 1)
 const outside = edge + 0.8
@@ -71,14 +70,20 @@ function crossStreet(path: Waypoint[], track: Track) {
   const z = side * curbDistance(arm)
   // Keep the same walking lane reserved until the far curb, including
   // any time spent waiting at the median.
-  path.push(turns[arm](x, z), {
-    ...turns[arm](x, road.medianCenter),
-    crossing: { kind: 'main', track, half: side > 0 ? 'inbound' : 'outbound' },
-  }, {
-    ...turns[arm](x, -z),
-    crossing: { kind: 'main', track, half: side > 0 ? 'outbound' : 'inbound' },
-    release: () => { track.reserved = false },
-  })
+  path.push(
+    turns[arm](x, z),
+    {
+      ...turns[arm](x, road.medianCenter),
+      crossing: { kind: 'main', track, half: side > 0 ? 'inbound' : 'outbound' },
+    },
+    {
+      ...turns[arm](x, -z),
+      crossing: { kind: 'main', track, half: side > 0 ? 'outbound' : 'inbound' },
+      release: () => {
+        track.reserved = false
+      },
+    },
+  )
 }
 
 export function createFootpaths() {
@@ -90,19 +95,23 @@ export function createFootpaths() {
       [0.43, 1.27].map((distance) => ({ arm, side, offset: side * distance, reserved: false })),
     ),
   )
-  function book(corner: number, side: number) {
+  let reserve = new Set<number>()
+  function book(corner: number, side: number, priority = false) {
     const arm = side > 0 ? corner : (corner + 3) % 4
     const free = tracks.filter((t) => t.arm === arm && t.side === side && !t.reserved)
     if (!free.length) return
+    if (!priority && free.length === 1 && reserve.has(arm)) return
     const track = free[integer(0, free.length - 1)]
     track.reserved = true
     return track
   }
 
-  return (corner: number, entrance: number) => {
+  return (corner: number, entrance: number, priority = false, reserved = new Set<number>()) => {
+    reserve = reserved
     const path: Waypoint[] = []
     const side = sign()
-    const first = unit() < 0.58 ? (book(corner, side) ?? book(corner, -side)) : undefined
+    const first =
+      priority || unit() < 0.58 ? (book(corner, side, priority) ?? book(corner, -side, priority)) : undefined
     if (entrance === 0) path.push(...park(corner, true))
     else sidewalk(path, corner, entrance, true, !!first)
     if (!first) {
@@ -113,13 +122,13 @@ export function createFootpaths() {
     slip(path, corner, -1)
     crossStreet(path, first)
     corner = (corner + first.side + 4) % 4
-    const second = unit() < 0.22 && book(corner, first.side)
+    const second = !priority && unit() < 0.22 && book(corner, first.side)
     if (second) {
       crossStreet(path, second)
       corner = (corner + second.side + 4) % 4
     }
     slip(path, corner, 1)
-    if (unit() < 0.4) path.push(...park(corner, false))
+    if (!priority && unit() < 0.4) path.push(...park(corner, false))
     else sidewalk(path, corner, sign(), false, true)
     return path
   }
