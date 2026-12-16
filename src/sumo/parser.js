@@ -1,0 +1,1061 @@
+/**
+ * SUMO 四轮车辆独立数据解析模块（DataParser）
+ * ------------------------------------------------------------------
+ * 职责：
+ * 1. 解码预计算四轮全量二进制数据集（20 bytes/样本，含坐标/速度/转向角/加速度/车道/位置/跟车距/前车/信号位）
+ * 2. 直接解析标准 SUMO FCD XML（及可选 net.xml 信号配时），完成四轮筛选、异常清洗、格式标准化与时序对齐
+ * 3. 统一执行全量有效仿真时长统计（覆盖所有有效信号周期、无遗漏、无重复计算）并提供精度校验接口
+ * 4. 提供 O(1) 时刻亚秒级车辆状态插值采样与单车完整轨迹/多维时序提取
+ */
+
+const FOUR_WHEEL_TYPES = ["light", "truck", "bus", "heavy_unknown"];
+const TYPE_LABELS = {
+  light: "小型客车",
+  truck: "货运车辆",
+  bus: "公交客车",
+  heavy_unknown: "大型四轮车",
+};
+const TYPE_SHORT_LABELS = ["小客车", "货车", "公交", "大型车"];
+const TYPE_DIMENSIONS = [
+  { halfW: 1.05, halfL: 2.55, height: 1.55 }, // light
+  { halfW: 1.32, halfL: 5.05, height: 3.1 },  // truck
+  { halfW: 1.42, halfL: 6.15, height: 3.25 }, // bus
+  { halfW: 1.32, halfL: 5.05, height: 3.1 },  // heavy_unknown
+];
+const NON_FOUR_WHEEL_HINTS = [
+  "bike", "bicycle", "ped", "walk", "moto", "moped", "scooter", "rail", "tram", "ship",
+];
+const DIR_NAME = { W: "西", E: "东", S: "南", N: "北" };
+const DEFAULT_PHASES = [
+  { name: "W_green", duration: 54 },
+  { name: "W_yellow", duration: 3 },
+  { name: "W_all_red", duration: 1 },
+  { name: "E_green", duration: 42 },
+  { name: "E_yellow", duration: 3 },
+  { name: "E_all_red", duration: 5 },
+  { name: "S_green", duration: 29 },
+  { name: "S_yellow", duration: 3 },
+  { name: "S_all_red", duration: 1 },
+  { name: "N_green", duration: 32 },
+  { name: "N_yellow", duration: 3 },
+  { name: "N_all_red", duration: 4 },
+];
+
+const RECORD_STRIDE = 20;
+const decodedBlobCache = new Map();
+
+export function clearBlobCache() {
+  decodedBlobCache.clear();
+}
+
+// ------------------------------------------------------------------
+// R2 渠化四条右转专用匝道精确中心线（与 build_four_wheel_viz.py 完全一致）
+// ------------------------------------------------------------------
+function smoothstep(t) {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  return c * c * (3 - 2 * c);
+}
+
+function buildRampPolyline(spec) {
+  const pts = [];
+  const addPt = (x, y) => {
+    if (!pts.length || Math.hypot(x - pts[pts.length - 1][0], y - pts[pts.length - 1][1]) > 1e-4) {
+      pts.push([x, y]);
+    }
+  };
+  const [x0, y0] = spec.start;
+  const [xa, ya] = spec.arcStart;
+  const nIn = 48;
+  for (let i = 0; i <= nIn; i++) {
+    const f = i / nIn;
+    if (spec.inAxis === "x") {
+      const x = x0 + (xa - x0) * f;
+      const u = Math.abs(xa - spec.inShiftStart) > 1e-6 ? (x - spec.inShiftStart) / (xa - spec.inShiftStart) : 1;
+      addPt(x, y0 + (ya - y0) * smoothstep(u));
+    } else {
+      const y = y0 + (ya - y0) * f;
+      const u = Math.abs(ya - spec.inShiftStart) > 1e-6 ? (y - spec.inShiftStart) / (ya - spec.inShiftStart) : 1;
+      addPt(x0 + (xa - x0) * smoothstep(u), y);
+    }
+  }
+  const [cx, cy] = spec.center;
+  const r = spec.radius;
+  const nArc = 72;
+  for (let i = 1; i <= nArc; i++) {
+    const th = spec.theta0 + (spec.theta1 - spec.theta0) * (i / nArc);
+    addPt(cx + r * Math.cos(th), cy + r * Math.sin(th));
+  }
+  const [xb, yb] = spec.arcEnd;
+  const [x1, y1] = spec.end;
+  const nOut = 48;
+  for (let i = 1; i <= nOut; i++) {
+    const f = i / nOut;
+    if (spec.outAxis === "x") {
+      const x = xb + (x1 - xb) * f;
+      const u = Math.abs(spec.outMergeEnd - xb) > 1e-6 ? (x - xb) / (spec.outMergeEnd - xb) : 1;
+      addPt(x, yb + (y1 - yb) * smoothstep(u));
+    } else {
+      const y = yb + (y1 - yb) * f;
+      const u = Math.abs(spec.outMergeEnd - yb) > 1e-6 ? (y - yb) / (spec.outMergeEnd - yb) : 1;
+      addPt(xb + (x1 - xb) * smoothstep(u), y);
+    }
+  }
+  const cumS = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cumS.push(cumS[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  }
+  return { pts, cumS, totalLen: cumS[cumS.length - 1] };
+}
+
+const R2_RAMP_LANE_LOOKUP = new Map();
+(function initRampLookup() {
+  const specs = [
+    {
+      lanes: [[":E_split_0_0", 2.81], ["E_right_0", 101.68], [":N_merge_0_0", 37.74]],
+      start: [101.41, 25.75], inAxis: "x", inShiftStart: 68.0, arcStart: [45.5, 27.5],
+      center: [45.5, 59.5], radius: 32.0, theta0: -Math.PI / 2, theta1: -Math.PI,
+      arcEnd: [13.5, 59.5], outAxis: "y", outMergeEnd: 82.0, end: [9.25, 104.03],
+    },
+    {
+      lanes: [[":N_split_0_0", 2.81], ["N_right_0", 135.18], [":W_merge_0_0", 8.0]],
+      start: [-15.85, 101.4], inAxis: "y", inShiftStart: 64.0, arcStart: [-17.0, 42.0],
+      center: [-42.0, 42.0], radius: 25.0, theta0: 0, theta1: -Math.PI / 2,
+      arcEnd: [-42.0, 17.0], outAxis: "x", outMergeEnd: -66.0, end: [-103.99, 12.55],
+    },
+    {
+      lanes: [[":W_split_0_0", 2.8], ["W_right_0", 104.97], [":S_merge_3_0", 38.35]],
+      start: [-101.4, -19.15], inAxis: "x", inShiftStart: -65.0, arcStart: [-42.5, -20.5],
+      center: [-42.5, -49.5], radius: 29.0, theta0: Math.PI / 2, theta1: 0,
+      arcEnd: [-13.5, -49.5], outAxis: "y", outMergeEnd: -72.0, end: [-9.25, -104.03],
+    },
+    {
+      lanes: [[":S_split_0_0", 2.8], ["S_right_0", 104.97], [":E_merge_0_0", 38.35]],
+      start: [19.15, -101.4], inAxis: "y", inShiftStart: -60.0, arcStart: [20.5, -38.2],
+      center: [44.5, -38.2], radius: 24.0, theta0: Math.PI, theta1: Math.PI / 2,
+      arcEnd: [44.5, -14.2], outAxis: "x", outMergeEnd: 70.0, end: [104.03, -9.25],
+    },
+  ];
+  for (const sp of specs) {
+    const poly = buildRampPolyline(sp);
+    const totalSumo = sp.lanes.reduce((acc, item) => acc + item[1], 0);
+    let acc = 0;
+    for (const [laneId, laneLen] of sp.lanes) {
+      R2_RAMP_LANE_LOOKUP.set(laneId, { poly, offsetS: acc, laneLen, totalSumo });
+      acc += laneLen;
+    }
+  }
+})();
+
+function alignRampPose(laneId, lanePos, x, y, angle) {
+  const entry = R2_RAMP_LANE_LOOKUP.get(laneId);
+  if (!entry) return { x, y, angle: normalizeAngle(angle) };
+  const { poly, offsetS, laneLen, totalSumo } = entry;
+  const sSumo = offsetS + clamp(lanePos, 0, laneLen);
+  const targetS = clamp(sSumo / totalSumo, 0, 1) * poly.totalLen;
+  let lo = 0;
+  let hi = poly.cumS.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (poly.cumS[mid] <= targetS) lo = mid;
+    else hi = mid;
+  }
+  const segLen = poly.cumS[hi] - poly.cumS[lo];
+  const frac = segLen > 1e-8 ? (targetS - poly.cumS[lo]) / segLen : 0;
+  const p0 = poly.pts[lo];
+  const p1 = poly.pts[hi];
+  const dx = p1[0] - p0[0];
+  const dy = p1[1] - p0[1];
+  const nAngle = Math.hypot(dx, dy) > 1e-8 ? normalizeAngle((Math.atan2(dx, dy) * 180) / Math.PI) : normalizeAngle(angle);
+  return {
+    x: p0[0] + dx * frac,
+    y: p0[1] + dy * frac,
+    angle: nAngle,
+  };
+}
+
+function clamp(value, lo, hi) {
+  return value < lo ? lo : value > hi ? hi : value;
+}
+
+function normalizeAngle(deg) {
+  const m = deg % 360;
+  return m < 0 ? m + 360 : m;
+}
+
+function shortestAngleDelta(fromDeg, toDeg) {
+  let d = normalizeAngle(toDeg) - normalizeAngle(fromDeg);
+  if (d > 180) d -= 360;
+  else if (d < -180) d += 360;
+  return d;
+}
+
+function formatTime(seconds) {
+  const whole = Math.max(0, Math.floor((Number(seconds) || 0) + 1e-6));
+  const mins = Math.floor(whole / 60);
+  const secs = whole % 60;
+  return String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+}
+
+function formatTimePrecise(seconds) {
+  const val = Math.max(0, Number(seconds) || 0);
+  const mins = Math.floor(val / 60);
+  const secs = (val % 60).toFixed(1).padStart(4, "0");
+  return String(mins).padStart(2, "0") + ":" + secs;
+}
+
+function classifyFourWheelType(rawType) {
+  const text = String(rawType || "light").trim();
+  const low = text.toLowerCase();
+  for (let i = 0; i < NON_FOUR_WHEEL_HINTS.length; i++) {
+    if (low.indexOf(NON_FOUR_WHEEL_HINTS[i]) >= 0) return -1;
+  }
+  const exact = FOUR_WHEEL_TYPES.indexOf(text);
+  if (exact >= 0) return exact;
+  if (low.indexOf("bus") >= 0 || low.indexOf("coach") >= 0) return 2;
+  if (low.indexOf("truck") >= 0 || low.indexOf("trailer") >= 0 || low.indexOf("delivery") >= 0) return 1;
+  if (low.indexOf("heavy") >= 0) return 3;
+  return 0;
+}
+
+function decodeBase64ToDataView(key, b64) {
+  if (key && decodedBlobCache.has(key)) return decodedBlobCache.get(key);
+  const binary = atob(b64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (key) decodedBlobCache.set(key, dv);
+  return dv;
+}
+
+/**
+ * 校验单个方案的全量有效仿真时长统计精度（无遗漏、无重复）
+ */
+function validateDurationStats(scheme) {
+  const ds = scheme && scheme.durationStats;
+  if (!ds) {
+    return { ok: false, message: "缺少 durationStats 统计对象" };
+  }
+  const cycles = Array.isArray(ds.cycles) ? ds.cycles : [];
+  let sumCycleSteps = 0;
+  let sumCycleDur = 0;
+  let overlapCount = 0;
+  let gapBetweenCycles = 0;
+  for (let i = 0; i < cycles.length; i++) {
+    const c = cycles[i];
+    sumCycleSteps += c.validSteps || 0;
+    sumCycleDur += c.validDuration || 0;
+    if (i > 0) {
+      const prev = cycles[i - 1];
+      if (c.start < prev.end) overlapCount++;
+      if (c.start > prev.end) gapBetweenCycles++;
+    }
+  }
+  const stepsMatch = sumCycleSteps === ds.validSteps;
+  const durMatch = Math.abs(sumCycleDur - ds.effectiveDuration) < 1e-6;
+  const seriesFlags = scheme.series && Array.isArray(scheme.series.validFlag)
+    ? scheme.series.validFlag.reduce((acc, v) => acc + (v ? 1 : 0), 0)
+    : ds.validSteps;
+  const seriesMatch = seriesFlags === ds.validSteps;
+  const ok = stepsMatch && durMatch && seriesMatch && overlapCount === 0 && gapBetweenCycles === 0;
+  return {
+    ok,
+    effectiveDuration: ds.effectiveDuration,
+    timelineEnd: ds.timelineEnd,
+    validStart: ds.validStart,
+    validEnd: ds.validEnd,
+    validSteps: ds.validSteps,
+    sumCycleSteps,
+    sumCycleDur,
+    seriesValidSteps: seriesFlags,
+    gapSteps: ds.gapSteps || 0,
+    duplicateStepsRemoved: ds.duplicateStepsRemoved || 0,
+    overlapCount,
+    gapBetweenCycles,
+    cycleLength: ds.cycleLength,
+    totalCycles: ds.totalCycles,
+    fullCycles: ds.fullCycles,
+    tailSeconds: ds.tailSeconds,
+    message: ok ? "全量有效仿真时长与逐周期切分精确一致，无遗漏无重复" : "周期统计存在偏差",
+  };
+}
+
+/**
+ * 将方案元数据与二进制轨迹构建为标准化运行时数据模型
+ */
+function buildSchemeDataModel(replayMeta, scheme, externalDataView) {
+  const dt = Number(scheme.sampleDt || replayMeta.sampleDt || 1);
+  const posScale = Number(replayMeta.posScale || 20);
+  const speedScale = Number(replayMeta.speedScale || 100);
+  const accelScale = Number(replayMeta.accelScale || 100);
+  const gapScale = Number(replayMeta.gapScale || 20);
+  const stride = Number(replayMeta.recordStride || RECORD_STRIDE);
+  const coreBound = Number(replayMeta.coreBound || 108.5);
+
+  const dv = externalDataView || decodeBase64ToDataView(scheme.blob, replayMeta.blobs[scheme.blob]);
+  const lanes = Array.isArray(scheme.lanes) ? scheme.lanes : [];
+  const vehicles = [];
+  const vehicleById = new Map();
+  const byType = [[], [], [], []];
+
+  const rawVehicles = Array.isArray(scheme.vehicles) ? scheme.vehicles : [];
+  for (let i = 0; i < rawVehicles.length; i++) {
+    const r = rawVehicles[i];
+    const id = String(r[0]);
+    const typeCode = clamp(Number(r[1]) || 0, 0, FOUR_WHEEL_TYPES.length - 1);
+    const t0 = Number(r[2]) || 0;
+    const n = Number(r[3]) || 0;
+    const off = Number(r[4]) || 0;
+    const v = {
+      idx: i,
+      id,
+      typeCode,
+      typeName: FOUR_WHEEL_TYPES[typeCode],
+      typeLabel: TYPE_LABELS[FOUR_WHEEL_TYPES[typeCode]] || "四轮车",
+      t0,
+      n,
+      off,
+      tEnd: t0 + Math.max(0, n - 1) * dt,
+      slot: byType[typeCode].length,
+    };
+    vehicles.push(v);
+    vehicleById.set(id, v);
+    byType[typeCode].push(v);
+  }
+
+  const duration = Number(scheme.duration || (scheme.durationStats && scheme.durationStats.timelineEnd) || replayMeta.duration || 768);
+  const validation = validateDurationStats(scheme);
+
+  return {
+    spec: scheme,
+    id: scheme.id,
+    name: scheme.name,
+    duration,
+    dt,
+    posScale,
+    speedScale,
+    accelScale,
+    gapScale,
+    stride,
+    coreBound,
+    dv,
+    lanes,
+    vehicles,
+    vehicleById,
+    byType,
+    series: scheme.series,
+    durationStats: scheme.durationStats,
+    tripSummary: scheme.tripSummary || null,
+    validation,
+  };
+}
+
+function readRawSample(model, sampleIndex) {
+  const b = sampleIndex * model.stride;
+  const dv = model.dv;
+  const x = dv.getInt16(b, true) / model.posScale;
+  const y = dv.getInt16(b + 2, true) / model.posScale;
+  const angle = (dv.getUint16(b + 4, true) / 65536) * 360;
+  const speed = dv.getUint16(b + 6, true) / model.speedScale;
+  const accel = dv.getInt16(b + 8, true) / model.accelScale;
+  const laneIdx = dv.getUint16(b + 10, true);
+  const lanePos = dv.getUint16(b + 12, true) / model.posScale;
+  const rawGap = dv.getInt16(b + 14, true);
+  const leaderVid = dv.getInt16(b + 16, true);
+  const signals = dv.getUint16(b + 18, true);
+  return {
+    x,
+    y,
+    angle,
+    speed,
+    accel,
+    laneIdx,
+    lanePos,
+    leaderGap: rawGap < 0 ? null : rawGap / model.gapScale,
+    leaderVid,
+    signals,
+  };
+}
+
+/**
+ * 采样单辆四轮车在任意仿真时刻 t（支持亚秒级连续插值）的全部运行维度
+ */
+function sampleVehicle(model, vehicle, time, outObj) {
+  if (!vehicle || vehicle.n <= 0) return null;
+  const dt = model.dt;
+  const lastT = vehicle.tEnd;
+  if (time < vehicle.t0 - 1e-5 || time > lastT + 1e-5) return null;
+
+  const rel = clamp((time - vehicle.t0) / dt, 0, vehicle.n - 1);
+  const i = Math.min(Math.floor(rel), vehicle.n - 1);
+  const j = Math.min(i + 1, vehicle.n - 1);
+  const f = j > i ? clamp(rel - i, 0, 1) : 0;
+
+  const s0 = readRawSample(model, vehicle.off + i);
+  const s1 = j === i ? s0 : readRawSample(model, vehicle.off + j);
+
+  const da = shortestAngleDelta(s0.angle, s1.angle);
+  let x;
+  let y;
+  let angle;
+  const segDist = Math.hypot(s1.x - s0.x, s1.y - s0.y);
+  // 弯道段采用两端切向三次 Hermite 弧线插值，消除 1s 采样在圆弧匝道上的弦高内缩误差
+  if (f > 0 && f < 1 && segDist > 0.25 && Math.abs(da) > 1.5 && Math.abs(da) < 120) {
+    const rad0 = (s0.angle * Math.PI) / 180;
+    const rad1 = (s1.angle * Math.PI) / 180;
+    const t0x = Math.sin(rad0);
+    const t0y = Math.cos(rad0);
+    const t1x = Math.sin(rad1);
+    const t1y = Math.cos(rad1);
+    // 圆弧弦长转弧长缩放系数 (theta/2)/sin(theta/2)
+    const halfRad = (Math.abs(da) * Math.PI) / 360;
+    const arcScale = halfRad > 1e-3 ? segDist * (halfRad / Math.sin(halfRad)) : segDist;
+    const f2 = f * f;
+    const f3 = f2 * f;
+    const h00 = 2 * f3 - 3 * f2 + 1;
+    const h10 = f3 - 2 * f2 + f;
+    const h01 = -2 * f3 + 3 * f2;
+    const h11 = f3 - f2;
+    x = h00 * s0.x + h10 * arcScale * t0x + h01 * s1.x + h11 * arcScale * t1x;
+    y = h00 * s0.y + h10 * arcScale * t0y + h01 * s1.y + h11 * arcScale * t1y;
+    const dh00 = 6 * f2 - 6 * f;
+    const dh10 = 3 * f2 - 4 * f + 1;
+    const dh01 = -6 * f2 + 6 * f;
+    const dh11 = 3 * f2 - 2 * f;
+    const vx = dh00 * s0.x + dh10 * arcScale * t0x + dh01 * s1.x + dh11 * arcScale * t1x;
+    const vy = dh00 * s0.y + dh10 * arcScale * t0y + dh01 * s1.y + dh11 * arcScale * t1y;
+    angle = Math.hypot(vx, vy) > 1e-4 ? normalizeAngle((Math.atan2(vx, vy) * 180) / Math.PI) : normalizeAngle(s0.angle + da * f);
+  } else {
+    x = s0.x + (s1.x - s0.x) * f;
+    y = s0.y + (s1.y - s0.y) * f;
+    angle = normalizeAngle(s0.angle + da * f);
+  }
+  const yawRate = j > i ? da / dt : 0;
+  const speed = s0.speed + (s1.speed - s0.speed) * f;
+  const accel = s0.accel + (s1.accel - s0.accel) * f;
+
+  const useSecond = f >= 0.5;
+  const near = useSecond ? s1 : s0;
+  const laneIdx = near.laneIdx;
+  const lane = laneIdx < model.lanes.length ? model.lanes[laneIdx] : "--";
+  const lanePos = (s0.laneIdx === s1.laneIdx)
+    ? s0.lanePos + (s1.lanePos - s0.lanePos) * f
+    : near.lanePos;
+
+  let leaderGap = null;
+  if (s0.leaderGap !== null && s1.leaderGap !== null && s0.leaderVid === s1.leaderVid) {
+    leaderGap = s0.leaderGap + (s1.leaderGap - s0.leaderGap) * f;
+  } else {
+    leaderGap = near.leaderGap;
+  }
+  const leaderVid = near.leaderVid;
+  const leaderId = (leaderVid >= 0 && leaderVid < model.vehicles.length) ? model.vehicles[leaderVid].id : null;
+  const signals = near.signals;
+
+  const res = outObj || {};
+  res.idx = vehicle.idx;
+  res.id = vehicle.id;
+  res.typeCode = vehicle.typeCode;
+  res.typeName = vehicle.typeName;
+  res.typeLabel = vehicle.typeLabel;
+  res.time = time;
+  res.x = x;
+  res.y = y;
+  res.angle = angle;
+  res.yawRate = yawRate;
+  res.speed = speed;
+  res.speedKmh = speed * 3.6;
+  res.accel = accel;
+  res.lane = lane;
+  res.lanePos = lanePos;
+  res.leaderGap = leaderGap;
+  res.leaderId = leaderId;
+  res.signals = signals;
+  res.turnRight = (signals & 1) !== 0;
+  res.turnLeft = (signals & 2) !== 0;
+  res.brakeOn = ((signals & 8) !== 0) || accel < -1.2;
+  res.inCore = Math.abs(x) <= model.coreBound && Math.abs(y) <= model.coreBound;
+  return res;
+}
+
+/**
+ * 提取单车最近若干秒或全行程的平面坐标轨迹（用于 3D 动态轨迹尾迹渲染，弯道段自动加密弧线细分）
+ */
+function sampleVehicleTrail(model, vehicle, currentTime, windowSec) {
+  if (!vehicle || vehicle.n <= 0 || currentTime < vehicle.t0) return [];
+  const dt = model.dt;
+  const endT = Math.min(currentTime, vehicle.tEnd);
+  const startT = windowSec > 0 ? Math.max(vehicle.t0, endT - windowSec) : vehicle.t0;
+  const iStart = Math.max(0, Math.floor((startT - vehicle.t0) / dt));
+  const iEnd = Math.min(vehicle.n - 1, Math.floor((endT - vehicle.t0) / dt));
+  const pts = [];
+  const tmp = {};
+  for (let i = iStart; i <= iEnd; i++) {
+    const s = readRawSample(model, vehicle.off + i);
+    const tCur = vehicle.t0 + i * dt;
+    pts.push([s.x, s.y, s.speed, tCur]);
+    if (i < iEnd) {
+      const sNext = readRawSample(model, vehicle.off + i + 1);
+      const da = Math.abs(shortestAngleDelta(s.angle, sNext.angle));
+      if (da > 2.5 && Math.hypot(sNext.x - s.x, sNext.y - s.y) > 0.4) {
+        const subSteps = da > 16 ? 4 : 2;
+        for (let k = 1; k < subSteps; k++) {
+          const subT = tCur + (dt * k) / subSteps;
+          if (subT >= endT) break;
+          const sub = sampleVehicle(model, vehicle, subT, tmp);
+          if (sub) pts.push([sub.x, sub.y, sub.speed, subT]);
+        }
+      }
+    }
+  }
+  if (endT > vehicle.t0 + iEnd * dt + 1e-4) {
+    const sLast = readRawSample(model, vehicle.off + iEnd);
+    const cur = sampleVehicle(model, vehicle, endT, tmp);
+    if (cur) {
+      const da = Math.abs(shortestAngleDelta(sLast.angle, cur.angle));
+      if (da > 4) {
+        const midT = (vehicle.t0 + iEnd * dt + endT) * 0.5;
+        const mid = sampleVehicle(model, vehicle, midT, {});
+        if (mid) pts.push([mid.x, mid.y, mid.speed, midT]);
+      }
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(last[0] - cur.x, last[1] - cur.y) > 0.05) {
+        pts.push([cur.x, cur.y, cur.speed, endT]);
+      }
+    }
+  }
+  return pts;
+}
+
+/**
+ * 提取单车全生命周期多维度时序数组（速度/加速度/跟车距离/转向角），供聚焦曲线图使用
+ */
+function extractVehicleSeries(model, vehicle) {
+  if (!vehicle) return null;
+  const n = vehicle.n;
+  const times = new Float32Array(n);
+  const speedKmh = new Float32Array(n);
+  const accel = new Float32Array(n);
+  const leaderGap = new Array(n);
+  const angle = new Float32Array(n);
+  const lanePos = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = readRawSample(model, vehicle.off + i);
+    times[i] = vehicle.t0 + i * model.dt;
+    speedKmh[i] = Number((s.speed * 3.6).toFixed(2));
+    accel[i] = Number(s.accel.toFixed(2));
+    leaderGap[i] = s.leaderGap === null ? null : Number(s.leaderGap.toFixed(2));
+    angle[i] = Number(s.angle.toFixed(1));
+    lanePos[i] = Number(s.lanePos.toFixed(1));
+  }
+  return {
+    id: vehicle.id,
+    typeLabel: vehicle.typeLabel,
+    t0: vehicle.t0,
+    tEnd: vehicle.tEnd,
+    n,
+    times,
+    speedKmh,
+    accel,
+    leaderGap,
+    angle,
+    lanePos,
+  };
+}
+
+/**
+ * 读取当前时刻全路网聚合指标（在途数、可视区数、平均速度、加速度、跟车距、排队数）
+ */
+function sampleNetworkMetrics(model, time) {
+  const s = model.series;
+  if (!s || !s.activeAll || !s.activeAll.length) {
+    return { activeAll: 0, activeCore: 0, avgSpeedKmh: 0, avgAccel: 0, avgGap: null, halting: 0, valid: false };
+  }
+  const maxIdx = s.activeAll.length - 1;
+  const idx = clamp(Math.round(time / model.dt), 0, maxIdx);
+  return {
+    time: idx * model.dt,
+    activeAll: s.activeAll[idx] || 0,
+    activeCore: s.activeCore ? (s.activeCore[idx] || 0) : 0,
+    avgSpeedKmh: s.avgSpeedKmh ? (s.avgSpeedKmh[idx] || 0) : 0,
+    avgAccel: s.avgAccel ? (s.avgAccel[idx] || 0) : 0,
+    avgGap: s.avgGap ? s.avgGap[idx] : null,
+    halting: s.halting ? (s.halting[idx] || 0) : 0,
+    valid: !!(s.validFlag && s.validFlag[idx]),
+  };
+}
+
+/**
+ * 计算任意时刻信号灯相位、四向灯色、当前周期编号与倒计时
+ */
+function getSignalInfo(scheme, time) {
+  const phases = (scheme && Array.isArray(scheme.phases) && scheme.phases.length) ? scheme.phases : DEFAULT_PHASES;
+  const cycle = (scheme && scheme.cycle) || phases.reduce((acc, p) => acc + p.duration, 0);
+  const safeT = Math.max(0, Number(time) || 0);
+  const cycleNumber = Math.floor(safeT / cycle) + 1;
+  const totalCycleSlots = Math.max(1, Math.ceil(((scheme && scheme.duration) || cycle) / cycle));
+  const cycleTime = ((safeT % cycle) + cycle) % cycle;
+  let acc = 0;
+  let phase = phases[phases.length - 1];
+  for (let i = 0; i < phases.length; i++) {
+    if (cycleTime < acc + phases[i].duration - 1e-6) {
+      phase = phases[i];
+      break;
+    }
+    acc += phases[i].duration;
+  }
+  const remaining = Math.max(0, Math.ceil(acc + phase.duration - cycleTime - 1e-6));
+  const m = /^([WESN])_(green|yellow|all_red)$/.exec(phase.name || "");
+  const lit = { W: "red", E: "red", S: "red", N: "red" };
+  let title = phase.name || "信号相位";
+  let colorName = "red";
+  let app = null;
+  if (m) {
+    app = m[1];
+    if (m[2] === "green") {
+      lit[app] = "green";
+      colorName = "green";
+      title = DIR_NAME[app] + "进口 · 绿灯";
+    } else if (m[2] === "yellow") {
+      lit[app] = "yellow";
+      colorName = "yellow";
+      title = DIR_NAME[app] + "进口 · 黄灯";
+    } else {
+      title = DIR_NAME[app] + "向清空 · 全红";
+      colorName = "red";
+    }
+  }
+  return {
+    phase,
+    cycleTime,
+    remaining,
+    lit,
+    title,
+    colorName,
+    app,
+    cycle,
+    cycleNumber,
+    totalCycleSlots,
+    phaseIndex: phases.indexOf(phase),
+  };
+}
+
+/**
+ * 可选：从标准 SUMO net.xml 解析 tlLogic 配时
+ */
+function parseNetTlLogic(netXmlText) {
+  const doc = new DOMParser().parseFromString(netXmlText, "application/xml");
+  const tl = doc.querySelector("tlLogic");
+  if (!tl) return null;
+  const phaseNodes = tl.querySelectorAll("phase");
+  const phases = [];
+  let cycle = 0;
+  for (let i = 0; i < phaseNodes.length; i++) {
+    const p = phaseNodes[i];
+    const dur = Math.max(1, Math.round(parseFloat(p.getAttribute("duration") || "0")));
+    phases.push({
+      name: p.getAttribute("name") || ("phase_" + i),
+      duration: dur,
+      state: p.getAttribute("state") || "",
+    });
+    cycle += dur;
+  }
+  return cycle > 0 ? { cycle, phases } : null;
+}
+
+/**
+ * 浏览器端直接解析标准 SUMO FCD XML，输出与预计算完全一致的数据模型（支持拖拽直连）
+ */
+function parseFcdXml(xmlText, options) {
+  const opts = options || {};
+  const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+  const parseErr = doc.querySelector("parsererror");
+  if (parseErr) {
+    throw new Error("XML 解析失败，请确认上传的是标准 SUMO FCD 输出文件");
+  }
+  const timesteps = doc.getElementsByTagName("timestep");
+  if (!timesteps || !timesteps.length) {
+    throw new Error("未在 XML 中检测到 <timestep> 节点，请确认文件为标准 SUMO fcd-output");
+  }
+
+  // 自动探测步长 dt（默认 1 s）
+  const rawTimes = [];
+  for (let i = 0; i < Math.min(timesteps.length, 30); i++) {
+    const t = parseFloat(timesteps[i].getAttribute("time"));
+    if (Number.isFinite(t)) rawTimes.push(t);
+  }
+  rawTimes.sort((a, b) => a - b);
+  let dt = Number(opts.sampleDt || 0);
+  if (!dt || !Number.isFinite(dt)) {
+    let minDiff = Infinity;
+    for (let i = 1; i < rawTimes.length; i++) {
+      const d = rawTimes[i] - rawTimes[i - 1];
+      if (d > 1e-4 && d < minDiff) minDiff = d;
+    }
+    dt = Number.isFinite(minDiff) ? Math.round(minDiff * 100) / 100 : 1;
+  }
+
+  const posScale = 20;
+  const speedScale = 100;
+  const accelScale = 100;
+  const gapScale = 20;
+  const coreBound = Number(opts.coreBound || 108.5);
+  const phases = Array.isArray(opts.phases) && opts.phases.length ? opts.phases : DEFAULT_PHASES;
+  const cycle = Number(opts.cycle) || phases.reduce((acc, p) => acc + p.duration, 0);
+
+  const seenSteps = new Map();
+  let duplicateStepsRemoved = 0;
+  let invalidSamplesDropped = 0;
+  let nonFourWheelDropped = 0;
+
+  for (let ti = 0; ti < timesteps.length; ti++) {
+    const tsEl = timesteps[ti];
+    const rawT = parseFloat(tsEl.getAttribute("time"));
+    if (!Number.isFinite(rawT) || rawT < 0) continue;
+    const gridStep = Math.round(rawT / dt);
+    if (seenSteps.has(gridStep)) {
+      duplicateStepsRemoved++;
+      continue;
+    }
+    const vehEls = tsEl.getElementsByTagName("vehicle");
+    const recs = [];
+    const seenVid = new Set();
+    for (let vi = 0; vi < vehEls.length; vi++) {
+      const vEl = vehEls[vi];
+      const vid = (vEl.getAttribute("id") || "").trim();
+      if (!vid || seenVid.has(vid)) {
+        invalidSamplesDropped++;
+        continue;
+      }
+      const typeCode = classifyFourWheelType(vEl.getAttribute("type") || "light");
+      if (typeCode < 0) {
+        nonFourWheelDropped++;
+        continue;
+      }
+      const x = parseFloat(vEl.getAttribute("x"));
+      const y = parseFloat(vEl.getAttribute("y"));
+      const angle = parseFloat(vEl.getAttribute("angle") || "0");
+      const speed = parseFloat(vEl.getAttribute("speed") || "0");
+      const accelRaw = vEl.getAttribute("acceleration");
+      const accel = accelRaw !== null ? parseFloat(accelRaw) : NaN;
+      const pos = parseFloat(vEl.getAttribute("pos") || "0");
+      const lane = (vEl.getAttribute("lane") || "").trim();
+      const leaderIdRaw = (vEl.getAttribute("leaderID") || "").trim();
+      const leaderGapRaw = parseFloat(vEl.getAttribute("leaderGap") || "-1");
+      const signals = parseInt(vEl.getAttribute("signals") || "0", 10) || 0;
+
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle) || !Number.isFinite(speed)) {
+        invalidSamplesDropped++;
+        continue;
+      }
+      const cleanPos = Number.isFinite(pos) ? Math.max(0, pos) : 0;
+      const aligned = alignRampPose(lane, cleanPos, x, y, angle);
+      const cleanGap = (leaderIdRaw && Number.isFinite(leaderGapRaw) && leaderGapRaw >= 0) ? leaderGapRaw : null;
+      seenVid.add(vid);
+      recs.push({
+        vid,
+        typeCode,
+        x: aligned.x,
+        y: aligned.y,
+        angle: aligned.angle,
+        speed: Math.max(0, speed),
+        accel: Number.isFinite(accel) ? accel : null,
+        lane,
+        pos: cleanPos,
+        leaderGap: cleanGap,
+        leaderId: cleanGap !== null ? leaderIdRaw : "",
+        signals,
+      });
+    }
+    if (recs.length) seenSteps.set(gridStep, recs);
+  }
+
+  if (!seenSteps.size) {
+    throw new Error("未检测到有效的四轮车辆轨迹样本");
+  }
+
+  const sortedSteps = Array.from(seenSteps.keys()).sort((a, b) => a - b);
+  const validStartStep = sortedSteps[0];
+  const validEndStep = sortedSteps[sortedSteps.length - 1];
+  const validSteps = sortedSteps.length;
+  const spanSteps = validEndStep - validStartStep + 1;
+  const gapSteps = spanSteps - validSteps;
+  const effectiveDuration = Math.round(validSteps * dt * 100) / 100;
+  const timelineEnd = Math.round(validEndStep * dt * 100) / 100;
+
+  const lanes = [];
+  const laneMap = new Map();
+  const vehTracks = new Map();
+  const vehTypes = new Map();
+
+  const nSlots = validEndStep + 1;
+  const activeAll = new Array(nSlots).fill(0);
+  const activeCore = new Array(nSlots).fill(0);
+  const avgSpeedKmh = new Array(nSlots).fill(0);
+  const avgAccel = new Array(nSlots).fill(0);
+  const avgGap = new Array(nSlots).fill(null);
+  const halting = new Array(nSlots).fill(0);
+  const validFlag = new Array(nSlots).fill(0);
+
+  // 先按车收集并补算缺失加速度（若外部 FCD 未开启 --fcd-output.acceleration）
+  const prevSpeedByVid = new Map();
+  let totalSamples = 0;
+  let coreSamples = 0;
+  let coreStartStep = null;
+  let coreEndStep = null;
+  let coreSteps = 0;
+
+  for (let si = 0; si < sortedSteps.length; si++) {
+    const step = sortedSteps[si];
+    const recs = seenSteps.get(step);
+    validFlag[step] = 1;
+    activeAll[step] = recs.length;
+    let speedSum = 0;
+    let accelSum = 0;
+    let gapSum = 0;
+    let gapCnt = 0;
+    let haltCnt = 0;
+    let coreCnt = 0;
+
+    for (let ri = 0; ri < recs.length; ri++) {
+      const rec = recs[ri];
+      let laneIdx = laneMap.get(rec.lane);
+      if (laneIdx === undefined) {
+        laneIdx = lanes.length;
+        laneMap.set(rec.lane, laneIdx);
+        lanes.push(rec.lane);
+      }
+      let acc = rec.accel;
+      if (acc === null) {
+        const prev = prevSpeedByVid.get(rec.vid);
+        acc = prev !== undefined ? (rec.speed - prev) / dt : 0;
+      }
+      prevSpeedByVid.set(rec.vid, rec.speed);
+      rec.accel = acc;
+      rec.laneIdx = laneIdx;
+
+      vehTypes.set(rec.vid, rec.typeCode);
+      if (!vehTracks.has(rec.vid)) vehTracks.set(rec.vid, []);
+      vehTracks.get(rec.vid).push({ step, rec });
+
+      totalSamples++;
+      speedSum += rec.speed;
+      accelSum += acc;
+      if (rec.speed < 0.5) haltCnt++;
+      if (rec.leaderGap !== null) {
+        gapSum += rec.leaderGap;
+        gapCnt++;
+      }
+      if (Math.abs(rec.x) <= coreBound && Math.abs(rec.y) <= coreBound) {
+        coreCnt++;
+        coreSamples++;
+      }
+    }
+
+    activeCore[step] = coreCnt;
+    avgSpeedKmh[step] = recs.length ? Number(((speedSum / recs.length) * 3.6).toFixed(2)) : 0;
+    avgAccel[step] = recs.length ? Number((accelSum / recs.length).toFixed(3)) : 0;
+    avgGap[step] = gapCnt ? Number((gapSum / gapCnt).toFixed(2)) : null;
+    halting[step] = haltCnt;
+
+    if (coreCnt > 0) {
+      if (coreStartStep === null) coreStartStep = step;
+      coreEndStep = step;
+      coreSteps++;
+    }
+  }
+
+  const sortedVids = Array.from(vehTracks.keys()).sort((a, b) => {
+    const ta = vehTracks.get(a)[0].step;
+    const tb = vehTracks.get(b)[0].step;
+    return ta !== tb ? ta - tb : a.localeCompare(b);
+  });
+  const vidToIdx = new Map();
+  sortedVids.forEach((v, idx) => vidToIdx.set(v, idx));
+
+  // 计算总密排样本数并分配 ArrayBuffer
+  let totalDenseSamples = 0;
+  const byType = { light: 0, truck: 0, bus: 0, heavy_unknown: 0 };
+  const vehiclesMeta = [];
+  for (let i = 0; i < sortedVids.length; i++) {
+    const vid = sortedVids[i];
+    const track = vehTracks.get(vid);
+    const t0Step = track[0].step;
+    const tEndStep = track[track.length - 1].step;
+    const n = tEndStep - t0Step + 1;
+    const tc = vehTypes.get(vid);
+    byType[FOUR_WHEEL_TYPES[tc]]++;
+    vehiclesMeta.push([vid, tc, t0Step * dt, n, totalDenseSamples]);
+    totalDenseSamples += n;
+  }
+
+  const buffer = new ArrayBuffer(totalDenseSamples * RECORD_STRIDE);
+  const dv = new DataView(buffer);
+  let writeOffset = 0;
+  let interpolatedHoles = 0;
+
+  for (let i = 0; i < sortedVids.length; i++) {
+    const vid = sortedVids[i];
+    const track = vehTracks.get(vid);
+    const byStep = new Map();
+    for (let k = 0; k < track.length; k++) byStep.set(track[k].step, track[k].rec);
+    const s0 = track[0].step;
+    const s1 = track[track.length - 1].step;
+    let lastRec = track[0].rec;
+    for (let st = s0; st <= s1; st++) {
+      let rec = byStep.get(st);
+      if (rec) {
+        lastRec = rec;
+      } else {
+        rec = lastRec;
+        interpolatedHoles++;
+      }
+      const b = writeOffset * RECORD_STRIDE;
+      dv.setInt16(b, Math.round(clamp(rec.x, -1638, 1638) * posScale), true);
+      dv.setInt16(b + 2, Math.round(clamp(rec.y, -1638, 1638) * posScale), true);
+      dv.setUint16(b + 4, Math.round((rec.angle / 360) * 65536) & 0xffff, true);
+      dv.setUint16(b + 6, Math.round(clamp(rec.speed, 0, 655) * speedScale), true);
+      dv.setInt16(b + 8, Math.round(clamp(rec.accel, -320, 320) * accelScale), true);
+      dv.setUint16(b + 10, rec.laneIdx < 65535 ? rec.laneIdx : 65535, true);
+      dv.setUint16(b + 12, Math.round(clamp(rec.pos, 0, 3276) * posScale), true);
+      if (rec.leaderGap === null) {
+        dv.setInt16(b + 14, -1, true);
+        dv.setInt16(b + 16, -1, true);
+      } else {
+        dv.setInt16(b + 14, Math.round(clamp(rec.leaderGap, 0, 1638) * gapScale), true);
+        const lIdx = vidToIdx.has(rec.leaderId) ? vidToIdx.get(rec.leaderId) : -1;
+        dv.setInt16(b + 16, lIdx <= 32767 ? lIdx : -1, true);
+      }
+      dv.setUint16(b + 18, rec.signals & 0xffff, true);
+      writeOffset++;
+    }
+  }
+
+  // 逐周期完整统计（与离线构建保持一致）
+  const cycles = [];
+  const numCycleBuckets = timelineEnd > 0 ? Math.ceil(timelineEnd / cycle) : 1;
+  for (let ci = 0; ci < numCycleBuckets; ci++) {
+    const cStart = ci * cycle;
+    const cEnd = Math.min((ci + 1) * cycle, timelineEnd);
+    let vSteps = 0;
+    let vehSum = 0;
+    let spdSum = 0;
+    for (let si = 0; si < sortedSteps.length; si++) {
+      const st = sortedSteps[si];
+      const t = st * dt;
+      const inBucket = (ci === 0 && t >= cStart - 1e-6 && t <= cEnd + 1e-6) ||
+        (ci > 0 && t > cStart + 1e-6 && t <= cEnd + 1e-6);
+      if (inBucket) {
+        vSteps++;
+        vehSum += activeAll[st];
+        spdSum += avgSpeedKmh[st];
+      }
+    }
+    cycles.push({
+      index: ci + 1,
+      start: cStart,
+      end: cEnd,
+      duration: Math.round((cEnd - cStart) * 100) / 100,
+      validSteps: vSteps,
+      validDuration: Math.round(vSteps * dt * 100) / 100,
+      isFull: Math.abs((cEnd - cStart) - cycle) < 1e-6,
+      avgVehicles: vSteps ? Number((vehSum / vSteps).toFixed(2)) : 0,
+      avgSpeedKmh: vSteps ? Number((spdSum / vSteps).toFixed(2)) : 0,
+    });
+  }
+
+  const fullCycles = Math.floor(effectiveDuration / cycle);
+  const tailSeconds = Math.round((effectiveDuration - fullCycles * cycle) * 100) / 100;
+
+  const schemeObj = {
+    id: opts.id || ("custom_" + Date.now().toString(36)),
+    name: opts.name || "外部导入",
+    tag: cycle + " s 周期",
+    note: opts.note || "标准 SUMO FCD 实时解析",
+    cycle,
+    sampleDt: dt,
+    duration: timelineEnd,
+    phases,
+    blob: null,
+    lanes,
+    vehicles: vehiclesMeta,
+    durationStats: {
+      sampleDt: dt,
+      validStart: validStartStep * dt,
+      validEnd: validEndStep * dt,
+      timelineEnd,
+      effectiveDuration,
+      spanDuration: Math.round(spanSteps * dt * 100) / 100,
+      validSteps,
+      gapSteps,
+      duplicateStepsRemoved,
+      invalidSamplesDropped,
+      nonFourWheelDropped,
+      interpolatedHoles,
+      coreStart: coreStartStep !== null ? coreStartStep * dt : 0,
+      coreEnd: coreEndStep !== null ? coreEndStep * dt : 0,
+      coreDuration: Math.round(coreSteps * dt * 100) / 100,
+      demandWindowEnd: Math.min(768, timelineEnd),
+      cycleLength: cycle,
+      totalCycles: Number((effectiveDuration / cycle).toFixed(2)),
+      fullCycles,
+      tailSeconds,
+      cycles,
+    },
+    series: {
+      activeAll,
+      activeCore,
+      avgSpeedKmh,
+      avgAccel,
+      avgGap,
+      halting,
+      validFlag,
+    },
+    stats: {
+      recordedVehicles: vehiclesMeta.length,
+      samples: totalSamples,
+      coreSamples,
+      byType,
+    },
+    tripSummary: null,
+    isExternal: true,
+  };
+
+  const model = buildSchemeDataModel({
+    sampleDt: dt,
+    posScale,
+    speedScale,
+    accelScale,
+    gapScale,
+    recordStride: RECORD_STRIDE,
+    coreBound,
+    blobs: {},
+  }, schemeObj, dv);
+
+  return { scheme: schemeObj, model };
+}
+
+export {
+  FOUR_WHEEL_TYPES,
+  TYPE_LABELS,
+  TYPE_SHORT_LABELS,
+  TYPE_DIMENSIONS,
+  DIR_NAME,
+  RECORD_STRIDE,
+  clamp,
+  normalizeAngle,
+  shortestAngleDelta,
+  alignRampPose,
+  formatTime,
+  formatTimePrecise,
+  classifyFourWheelType,
+  validateDurationStats,
+  buildSchemeDataModel,
+  sampleVehicle,
+  sampleVehicleTrail,
+  extractVehicleSeries,
+  sampleNetworkMetrics,
+  getSignalInfo,
+  parseNetTlLogic,
+  parseFcdXml,
+};
