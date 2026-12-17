@@ -79,3 +79,13 @@ export function nextGreen(dir: Direction, t: number, windows: Window[], segments
   const w = windows.find((w) => w.direction === dir && Math.min(w.end, w.start + w.green) > t)
   return w ? Math.max(0, Math.max(w.start, segments[w.segment].from) - t) : Infinity
 }
+
+// Preserve input order and include vehicles ending exactly on a bucket boundary.
+export function tripSnapshots(trips: Trip[], finish: number) {
+  const snapshots: number[][] = Array.from({ length: Math.floor(finish / 10) + 1 }, () => [])
+  trips.forEach((trip, i) => {
+    const last = Math.min(snapshots.length - 1, Math.floor(trip.end / 10))
+    for (let t = Math.max(0, Math.floor(trip.start / 10)); t <= last; t++) snapshots[t].push(i)
+  })
+  return snapshots
+}

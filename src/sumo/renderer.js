@@ -72,9 +72,7 @@ const VEHICLE_SPECS = {
   ],
 };
 
-function clamp(v, lo, hi) {
-  return v < lo ? lo : v > hi ? hi : v;
-}
+const { clamp } = Parser
 
 function mulberry32(seed) {
   let a = seed >>> 0;

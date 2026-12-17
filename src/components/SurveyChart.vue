@@ -1,38 +1,30 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { init, use, type ECharts, type EChartsCoreOption } from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
+import { analysis } from '../survey/analysis'
 import {
-  survey,
   classes,
-  byDir,
   directions,
   names,
   moves,
-  rows,
-  manual,
-  queues,
-  intervals,
   mean,
   round,
   inHour,
-  clock,
   arm,
-  type Direction,
 } from '../survey'
 use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
 const props = defineProps<{ kind: number; dir: string }>()
-const router = useRouter(),
-  el = ref<HTMLDivElement>()
+const el = ref<HTMLDivElement>()
 const colors = ['#359ce5', '#7ab869', '#eeb647', '#ee815c', '#8272bf', '#48b7b0', '#ca7192']
-const groups = computed(() => byDir.filter((g) => !props.dir || props.dir === g.dir))
+const byDir = computed(() => analysis.value.byDir)
+const groups = computed(() => byDir.value.filter((g) => !props.dir || props.dir === g.dir))
 const labels = ['0–5', '5–10', '10–15', '15–20', '20–25', '25–30', '≥30']
-const bins = intervals(rows, 1)
 const levels = 'ABCDEF'
 function diagram(): EChartsCoreOption {
+  const { rows, manual, video, minutes, lengths, queueLabels } = analysis.value
   const n = props.kind,
     gs = groups.value
   const palette = gs.map((g) => colors[directions.indexOf(g.dir)])
@@ -48,6 +40,7 @@ function diagram(): EChartsCoreOption {
   ) {
     series.push({
       type: line ? 'line' : 'bar',
+      cursor: 'default',
       name,
       data,
       color,
@@ -68,14 +61,14 @@ function diagram(): EChartsCoreOption {
   }
   if (n === 0 || n === 8) {
     const q = n === 8
-    labelsX = q ? Array.from({ length: 22 }, (_, i) => String(i + 1)) : bins.map((b) => b.label)
+    labelsX = q ? queueLabels : minutes.map(b => b.label + (b.seconds > 0 && b.seconds < 60 ? '*' : ''))
     if (q) unit = '米'
     gs.forEach((g, i) =>
       values(
         names[g.dir],
         q
-          ? labelsX.map((x) => queues.find((v) => v.dir === g.dir && v.index === +x)?.max ?? null)
-          : bins.map((b) => b.dirs[directions.indexOf(g.dir)]),
+          ? lengths.get(g.dir)!
+          : minutes.map(b => b.seconds ? b.dirs[directions.indexOf(g.dir)] : null),
         palette[i],
         true,
       ),
@@ -83,6 +76,9 @@ function diagram(): EChartsCoreOption {
   } else if (n === 2) {
     series.push({
       type: 'pie',
+      cursor: 'default',
+      selectedMode: false,
+      emphasis: { scale: true },
       radius: ['37%', '61%'],
       center: ['50%', '43%'],
       avoidLabelOverlap: true,
@@ -93,12 +89,12 @@ function diagram(): EChartsCoreOption {
     })
   } else if (n === 3 || n === 5) {
     if (n === 5) unit = '%'
-    const cats = n === 3 ? classes : [...moves, '未知']
+    const cats = n === 3 ? classes : [...flowMoves, '未知']
     cats.forEach((c, i) =>
       values(
         c,
-        gs.map((g) => (n === 3 ? g.classes[i] : round((100 * g.turns[i]) / g.volume))),
-        colors[i],
+        gs.map((g) => (n === 3 ? g.classes[i] : round((100 * (c === '未知' ? g.volume - g.known : g.turns[i])) / g.volume))),
+        colors[c === '未知' ? moves.length : i],
         false,
         true,
       ),
@@ -118,7 +114,7 @@ function diagram(): EChartsCoreOption {
       gs.map((g) => round(g.delay)),
       colors[0],
     )
-    values(
+    if (manual.length) values(
       '人工',
       gs.map((g) => {
         const a = manual.filter((r) => r.dir === g.dir && inHour(r.time))
@@ -136,9 +132,9 @@ function diagram(): EChartsCoreOption {
         n === 7
           ? round(g.speed)
           : n === 9
-            ? Math.max(...queues.filter((q) => q.dir === g.dir).map((q) => q.max))
+            ? Math.max(...lengths.get(g.dir)!.map(v => v ?? 0))
             : n === 11
-              ? levels.indexOf(survey.video.find((r) => r.approach === arm(g.dir))!.LOS) + 1
+              ? levels.indexOf(video.find((r) => r.approach === arm(g.dir))!.LOS) + 1
               : g.volume,
       ),
       undefined,
@@ -190,39 +186,11 @@ function diagram(): EChartsCoreOption {
     series,
   }
 }
-const tabs = ['交通量', '车型', '转向', '车速', '排队长度', '延误']
-function link(d?: Direction, attrs: Record<string, string | number> = {}) {
-  router.push({
-    path: '/data',
-    query: { tab: tabs[Math.floor(props.kind / 2)], approach: d || props.dir || undefined, ...attrs },
-  })
-}
 let chart: ECharts | undefined, observer: ResizeObserver | undefined
 onMounted(() => {
   if (!el.value) return
   chart = init(el.value)
   chart.setOption(diagram())
-  chart.on('click', (p) => {
-    const n = props.kind,
-      i = p.dataIndex,
-      j = p.seriesIndex || 0
-    if (n === 0) return link(groups.value[j].dir, { from: bins[i].label, to: clock(bins[i].end).slice(0, 5) })
-    if (n === 8) return link(groups.value[j].dir, { cycle: i + 1 })
-    if (n === 2) return link(undefined, { cls: p.name })
-    if (n === 6) return link(undefined, { bin: i })
-    link(
-      groups.value[i].dir,
-      n === 3
-        ? { cls: classes[j] }
-        : n === 5
-          ? { turn: moves[j] || '未知' }
-          : n === 10
-            ? { source: j }
-            : n === 11
-              ? { full: 1 }
-              : {},
-    )
-  })
   observer = new ResizeObserver(() => chart?.resize())
   observer.observe(el.value)
 })
@@ -238,14 +206,14 @@ const flowPaths = [
   'M 195 260 L 195 59',
   'M 176 260 L 176 192 Q 176 135 119 135 L 72 135',
   'M 213 260 Q 213 186 287 186',
-  'M 157 260 L 157 224 C 157 188 125 188 125 224 L 125 260',
 ]
+const flowMoves = moves.slice(0, flowPaths.length)
 const angle = { S: 0, W: 90, N: 180, E: 270 }
 const hover = ref('')
 </script>
 <template>
   <div v-if="kind === 4" class="flowchart">
-    <svg viewBox="0 0 360 310" role="img" aria-label="按进口绘制的直行、左转、右转和掉头数量">
+    <svg viewBox="0 0 360 310" role="img" aria-label="按进口绘制的直行、左转和右转数量">
       <path
         fill="#f1f4f5"
         d="M100 43H236V86Q236 104 254 104H302V210H254Q236 210 236 228V270H100V228Q100 210 82 210H48V104H82Q100 104 100 86Z"
@@ -266,7 +234,7 @@ const hover = ref('')
         </defs>
         <g :transform="'rotate(' + angle[g.dir] + ' 176 156)'" v-if="!dir || g.dir === dir">
           <path
-            v-for="(m, k) in moves"
+            v-for="(m, k) in flowMoves"
             v-show="g.turns[k]"
             :key="m"
             :d="flowPaths[k]"
@@ -278,8 +246,6 @@ const hover = ref('')
             :aria-label="names[g.dir] + m + g.turns[k] + '辆'"
             @mouseenter="hover = names[g.dir] + ' · ' + m + ' ' + g.turns[k] + ' 辆'"
             @mouseleave="hover = ''"
-            @click="link(g.dir, { turn: m })"
-            @keydown.enter="link(g.dir, { turn: m })"
           >
             <title>{{ names[g.dir] }} · {{ m }} {{ g.turns[k] }} 辆</title>
           </path>
@@ -297,7 +263,7 @@ const hover = ref('')
         </text>
       </g>
     </svg>
-    <small>{{ hover || '箭头宽度表示已识别流量 · 点击查阅明细' }}</small>
+    <small>{{ hover || '箭头宽度表示已识别流量' }}</small>
   </div>
   <div v-else class="plot" ref="el"></div>
 </template>
@@ -320,7 +286,6 @@ const hover = ref('')
 }
 .flowchart [tabindex] {
   opacity: 0.83;
-  cursor: pointer;
 }
 .flowchart [tabindex]:hover {
   opacity: 1;

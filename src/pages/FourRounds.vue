@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { House, Table2, TrafficCone } from 'lucide-vue-next'
+import { House, TrafficCone } from 'lucide-vue-next'
 import DownloadData from '../components/DownloadData.vue'
 import { mountSimulation } from '../sumo/mount.js'
 import styles from '../styles/four-rounds.css?inline'
@@ -118,7 +118,7 @@ onBeforeUnmount(() => dispose?.())
           <span>拖动旋转 · 右键平移 · 滚轮缩放 · 悬停/点击车辆</span>
           <div class="sidebar-foot-row">
             <span><kbd>Space</kbd> 播放 · <kbd>1–7</kbd> 视角</span>
-            <button type="button" class="import-link" id="importTrigger" title="对接并解析新的标准 SUMO FCD XML 文件">导入 FCD</button>
+            <button type="button" class="import-link" id="importTrigger" title="导入当前 R2 路网的 FCD（≤64 MiB），可附带 *.net.xml（≤4 MiB），否则沿用当前配时">导入 FCD</button>
           </div>
           <input type="file" id="fcdFileInput" accept=".xml" multiple hidden />
         </div>
@@ -149,9 +149,6 @@ onBeforeUnmount(() => dispose?.())
                 <TrafficCone :size="17" /><span>智能配时</span>
               </RouterLink>
             <DownloadData />
-            <RouterLink to="/data" title="周五调查表" aria-label="周五调查表">
-              <Table2 :size="17" /><span>调查表</span>
-            </RouterLink>
             <RouterLink to="/" title="返回首页" aria-label="返回首页">
               <House :size="17" /><span>首页</span>
             </RouterLink>
@@ -189,7 +186,7 @@ onBeforeUnmount(() => dispose?.())
           <div class="drop-overlay" id="dropOverlay" hidden>
             <div class="drop-overlay-card">
               <strong>释放以导入标准 SUMO 四轮输出数据</strong>
-              <span>支持 fcd.xml（可同时拖入 net.xml 自动匹配信号配时），实时完成清洗、对齐与有效时长统计</span>
+              <span>仅支持当前 R2 路网的 fcd.xml（≤64 MiB），可附带 *.net.xml（≤4 MiB），否则沿用当前配时</span>
             </div>
           </div>
 

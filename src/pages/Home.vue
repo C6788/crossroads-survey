@@ -232,8 +232,8 @@ onBeforeUnmount(() => {
       @wheel.prevent="stage?.zoom(Math.exp(Math.max(-0.5, Math.min(0.5, -$event.deltaY * 0.002))))"
     ></canvas>
     <div v-if="unavailable" class="unavailable card">
-      当前浏览器未开启 WebGL 2，请开启硬件加速。<RouterLink class="primary" to="/data"
-        >查看调查数据</RouterLink
+      当前浏览器未开启 WebGL 2，请开启硬件加速。<RouterLink class="primary" to="/analysis"
+        >查看成果分析</RouterLink
       >
     </div>
     <SundayInfo
@@ -265,9 +265,6 @@ onBeforeUnmount(() => {
         <button v-if="isSunday" class="widget methods-link" @click="infoOpen = true">
           <BookOpen class="small-icon" />周日拟合说明
         </button>
-        <RouterLink v-else class="widget methods-link" to="/data?methods=1"
-          ><BookOpen class="small-icon" />调查方法总览</RouterLink
-        >
       </template>
       <aside v-else class="detail card">
         <div class="heading">
@@ -348,9 +345,6 @@ onBeforeUnmount(() => {
         <button v-if="isSunday" class="primary" @click="infoOpen = true">
           周日拟合说明与原表<ArrowRight />
         </button>
-        <RouterLink v-else class="primary" :to="{ path: '/data', query: { approach: selected || undefined } }"
-          >查看调查记录<ArrowRight
-        /></RouterLink>
       </aside>
       <div class="playback">
         <button class="icon-btn" title="从头播放" @click="restart">

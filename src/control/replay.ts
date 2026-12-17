@@ -1,3 +1,6 @@
+import { elapsedClock as clock } from '../elapsed.ts'
+import { saveFile } from '../download.ts'
+import { tripSnapshots } from '../survey/motion.ts'
 import { bearings, type Body, type Direction, type Trip, type Turn } from '../survey/types.ts'
 import { approaches } from '../scene/lanes.ts'
 import { routeFor } from '../scene/routes.ts'
@@ -33,8 +36,7 @@ export const cases = ['常态', '整体高峰', '低峰', '北进口突增', '�
   '货车增加', '车团到达', '高峰消退', '多向高峰', '集中高峰', '北进口积压']
 export const cn = { W: '西', N: '北', E: '东', S: '南' }
 export const fmt = (n: number) => n.toLocaleString('zh-CN')
-export const clock = (s: number) => [Math.floor(s / 60), Math.floor(s % 60)]
-  .map(v => String(v).padStart(2, '0')).join(':')
+export { clock }
 export const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n)
 export const tone = (n: number) => n > 0 ? 'gain' : n < 0 ? 'loss' : ''
 export const colors = { W: '#189e86', N: '#397fda', E: '#976ccc', S: '#d88544', y: '#f2c34b', r: '#c1c9d0' }
@@ -130,10 +132,7 @@ async function verify(record: Tracks, row: Plan, r: Decision) {
 
 function scene(record: Tracks, row: Plan, r: Decision): Simulation {
   const trips = record.trips.map(project).filter((t): t is Trip => !!t)
-  const snapshots: number[][] = Array.from({ length: Math.floor(r.finish/10)+1 }, () => [])
-  trips.forEach((trip, i) => {
-    for (let t = Math.floor(trip.start/10); t <= Math.floor(trip.end/10); t++) snapshots[t].push(i)
-  })
+  const snapshots = tripSnapshots(trips, r.finish)
   return { trips, snapshots, frames: record.frames, lights: row.spans }
 }
 
@@ -172,9 +171,5 @@ export function exportFile(r: Decision, type: 'json' | 'csv') {
   }
   const blob = type === 'json' ? new Blob([JSON.stringify(r,null,2)], {type:'application/json'})
     : new Blob(['\uFEFF'+rows.join('\r\n')], {type:'text/csv;charset=utf-8'})
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = '三维配时_'+r.seed+'_'+r.goal.mode+'.'+type
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 3000)
+  saveFile('三维配时_'+r.seed+'_'+r.goal.mode+'.'+type, blob)
 }

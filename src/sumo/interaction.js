@@ -28,7 +28,8 @@ function createInteractionController(ctx) {
     getActiveModel,
     getSchemes,
     onSelectScheme,
-    onImportScheme,
+    importScheme,
+    getNetwork,
     onStateChanged,
   } = ctx;
 
@@ -586,7 +587,9 @@ function createInteractionController(ctx) {
         '<tbody>' + rows + '</tbody>' +
       '</table></div>' +
       '<div class="dpop-foot">' +
-        '<span>周期求和校验：' + v.sumCycleDur + ' s = ' + ds.effectiveDuration + ' s · 发车窗 0–' + ds.demandWindowEnd + ' s · 核心区 ' + ds.coreStart + '–' + ds.coreEnd + ' s</span>' +
+        (model.spec.isExternal
+          ? '<span>原始有效 ' + ds.rawSamples + ' 条 · 线性插值 ' + ds.interpolatedHoles + ' 条（计入回放统计） · 长缺口断开 ' + ds.splitTracks + ' 处</span>'
+          : '<span>周期求和校验：' + v.sumCycleDur + ' s = ' + ds.effectiveDuration + ' s · 发车窗 0–' + ds.demandWindowEnd + ' s · 核心区 ' + ds.coreStart + '–' + ds.coreEnd + ' s</span>') +
       '</div>';
   }
 
@@ -636,38 +639,38 @@ function createInteractionController(ctx) {
       showToast("请选择标准 SUMO FCD 输出文件（.xml）", true);
       return;
     }
-    let fcdFile = null;
-    let netFile = null;
-    for (const f of files) {
-      const low = f.name.toLowerCase();
-      if (low.includes("net") && !low.includes("fcd")) netFile = f;
-      else if (!fcdFile) fcdFile = f;
+    const nets = files.filter(f => /(^|[._-])net\.xml$/i.test(f.name));
+    const tracks = files.filter(f => !nets.includes(f));
+    if (tracks.length !== 1 || nets.length > 1) {
+      showToast("请选择一个 R2 FCD 文件，可附带一个 *.net.xml 文件", true);
+      return;
     }
-    if (!fcdFile) fcdFile = files[0];
-
+    const [fcdFile] = tracks;
+    const [netFile] = nets;
     try {
+      if (fcdFile.size > Parser.FCD_BYTES || netFile?.size > Parser.NET_BYTES)
+        throw Error("FCD 上限 64 MiB，路网上限 4 MiB");
       showToast("正在解析并清洗 " + fcdFile.name + " ...");
       const activeModel = getActiveModel();
       let tlOverride = null;
       if (netFile) {
         const netText = await netFile.text();
-        tlOverride = Parser.parseNetTlLogic(netText);
+        tlOverride = Parser.parseNetTlLogic(netText, getNetwork());
       }
       const fcdText = await fcdFile.text();
       if (signal.aborted) return;
       const baseName = fcdFile.name.replace(/\.xml$/i, "").slice(0, 12) || "导入方案";
-      const parsed = Parser.parseFcdXml(fcdText, {
+      const scheme = importScheme(fcdText, {
         name: baseName,
-        note: "实时直连导入 · " + fcdFile.name,
+        note: netFile ? "使用导入的 R2 配时" : "沿用配时 · " + activeModel.name,
         cycle: tlOverride ? tlOverride.cycle : (activeModel ? activeModel.spec.cycle : 180),
         phases: tlOverride ? tlOverride.phases : (activeModel ? activeModel.spec.phases : null),
       });
-      onImportScheme(parsed.scheme, parsed.model);
-      const ds = parsed.scheme.durationStats;
+      const ds = scheme.durationStats;
       showToast(
-        "已导入 " + parsed.scheme.name + "：" +
-        parsed.scheme.stats.recordedVehicles + " 辆四轮车 · 全量有效时长 " +
-        ds.effectiveDuration + " s（" + ds.totalCycles + " 周期）"
+        "已导入 " + scheme.name + "：" +
+        scheme.stats.recordedVehicles + " 辆四轮车 · 全量有效时长 " +
+        ds.effectiveDuration + " s · 插值 " + ds.interpolatedHoles + " 条 · 断开 " + ds.splitTracks + " 处"
       );
     } catch (err) {
       if (!signal.aborted) showToast("解析失败：" + (err && err.message ? err.message : String(err)), true);

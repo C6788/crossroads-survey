@@ -1,3 +1,5 @@
+import { elapsedClock } from '../elapsed.ts'
+
 /**
  * SUMO 四轮车辆独立数据解析模块（DataParser）
  * ------------------------------------------------------------------
@@ -191,9 +193,7 @@ function shortestAngleDelta(fromDeg, toDeg) {
 
 function formatTime(seconds) {
   const whole = Math.max(0, Math.floor((Number(seconds) || 0) + 1e-6));
-  const mins = Math.floor(whole / 60);
-  const secs = whole % 60;
-  return String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+  return elapsedClock(whole);
 }
 
 function formatTimePrecise(seconds) {
@@ -323,7 +323,7 @@ function buildSchemeDataModel(replayMeta, scheme, externalDataView) {
     byType[typeCode].push(v);
   }
 
-  const duration = Number(scheme.duration || (scheme.durationStats && scheme.durationStats.timelineEnd) || replayMeta.duration || 768);
+  const duration = Number(scheme.duration ?? scheme.durationStats?.timelineEnd ?? replayMeta.duration ?? 768);
   const validation = validateDurationStats(scheme);
 
   return {
@@ -640,37 +640,130 @@ function getSignalInfo(scheme, time) {
   };
 }
 
-/**
- * 可选：从标准 SUMO net.xml 解析 tlLogic 配时
- */
-function parseNetTlLogic(netXmlText) {
-  const doc = new DOMParser().parseFromString(netXmlText, "application/xml");
-  const tl = doc.querySelector("tlLogic");
-  if (!tl) return null;
-  const phaseNodes = tl.querySelectorAll("phase");
-  const phases = [];
-  let cycle = 0;
-  for (let i = 0; i < phaseNodes.length; i++) {
-    const p = phaseNodes[i];
-    const dur = Math.max(1, Math.round(parseFloat(p.getAttribute("duration") || "0")));
-    phases.push({
-      name: p.getAttribute("name") || ("phase_" + i),
-      duration: dur,
-      state: p.getAttribute("state") || "",
-    });
-    cycle += dur;
+export const FCD_BYTES = 64 * 1024 * 1024;
+export const NET_BYTES = 4 * 1024 * 1024;
+const MAX_SAMPLES = 400000;
+
+// Only decode the lane envelopes on the first import. Built-in rounds share
+// some blobs, but the lane index is local to each scheme.
+export function r2Network(replay) {
+  const { schemes } = replay;
+  const bounds = new Map();
+  for (const scheme of schemes) {
+    const model = buildSchemeDataModel(replay, scheme);
+    for (let b = 0; b < model.dv.byteLength; b += model.stride) {
+      const lane = model.lanes[model.dv.getUint16(b + 10, true)];
+      if (!bounds.has(lane)) bounds.set(lane, [Infinity, -Infinity, Infinity, -Infinity]);
+      const box = bounds.get(lane);
+      const x = model.dv.getInt16(b, true) / model.posScale;
+      const y = model.dv.getInt16(b + 2, true) / model.posScale;
+      box[0] = Math.min(box[0], x);
+      box[1] = Math.max(box[1], x);
+      box[2] = Math.min(box[2], y);
+      box[3] = Math.max(box[3], y);
+    }
   }
-  return cycle > 0 ? { cycle, phases } : null;
+  return {
+    lanes: new Set(schemes.flatMap(s => s.lanes)),
+    states: new Map(schemes[0].phases.map(p => [p.name, p.state])),
+    matches(lane, x, y) {
+      const box = bounds.get(lane);
+      // Allow for unsampled lane ends and the corrected ramp geometry.
+      const margin = 20;
+      return box && x >= box[0]-margin && x <= box[1]+margin &&
+        y >= box[2]-margin && y <= box[3]+margin;
+    },
+  };
 }
 
-/**
- * 浏览器端直接解析标准 SUMO FCD XML，输出与预计算完全一致的数据模型（支持拖拽直连）
- */
-function parseFcdXml(xmlText, options) {
-  const opts = options || {};
+function checkXml(text, limit) {
+  if (text.length > limit || new Blob([text]).size > limit)
+    throw Error("文件超过 " + limit / 1048576 + " MiB 上限");
+  if (/<!DOCTYPE/i.test(text)) throw Error("请使用不含 DTD 的 SUMO XML");
+}
+
+function checkPhases(phases, network) {
+  if (!phases.length || phases.length > 3600) throw Error("配时相位数量异常");
+  let cycle = 0;
+  for (const {name, duration, state} of phases) {
+    if (!network.states.has(name) || (state !== undefined && network.states.get(name) !== state))
+      throw Error("相位名称或灯色与 R2 不匹配：" + name);
+    if (!Number.isFinite(duration) || duration < 0.1 || duration > 3600)
+      throw Error("相位时长异常");
+    cycle += duration;
+  }
+  if (cycle < 1 || cycle > 86400) throw Error("信号周期异常");
+  return cycle;
+}
+
+function parseNetTlLogic(netXmlText, network) {
+  checkXml(netXmlText, NET_BYTES);
+  const doc = new DOMParser().parseFromString(netXmlText, "application/xml");
+  const programs = doc.querySelectorAll("tlLogic");
+  const tl = programs[0];
+  if (doc.querySelector("parsererror") || doc.documentElement.tagName !== "net" ||
+      programs.length !== 1 || tl.getAttribute("id") !== "J" ||
+      tl.getAttribute("type") !== "static" || Number(tl.getAttribute("offset")) !== 0)
+    throw Error("仅支持 R2 路口 J 的单套静态零偏移配时");
+  const lanes = new Set(Array.from(doc.querySelectorAll("edge > lane"), l => l.getAttribute("id")));
+  for (const lane of network.lanes) {
+    if (!lanes.has(lane)) throw Error("路网与 R2 不匹配，缺少车道 " + lane);
+  }
+  const phases = Array.from(tl.querySelectorAll("phase"), p => ({
+    name: p.getAttribute("name"),
+    duration: Number(p.getAttribute("duration")),
+    state: p.getAttribute("state"),
+  }));
+  return { cycle: checkPhases(phases, network), phases };
+}
+
+// Fill a single missing sample over at most two seconds before computing any
+// metrics. Longer gaps start separate tracks so neither trails nor charts bridge them.
+function prepareTracks(steps, dt, count) {
+  const previous = new Map();
+  const ids = new Set();
+  for (const rows of steps.values()) for (const r of rows) ids.add(r.vid);
+  const vehicles = ids.size;
+  let filled = 0;
+  for (const step of [...steps.keys()].sort((a,b) => a-b)) {
+    for (const r of steps.get(step)) {
+      const id = r.vid;
+      const prev = previous.get(id);
+      const delta = prev ? step - prev.step : 0;
+      const a = prev?.record;
+      const interpolate = delta === 2 && delta * dt <= 2;
+      if (delta > 1 && !interpolate) {
+        let suffix = step;
+        do { r.vid = id + "@" + suffix++; } while (ids.has(r.vid));
+        ids.add(r.vid);
+      } else if (a) r.vid = a.vid;
+      if (ids.size > 5000) throw Error("轨迹段超过 5000 条");
+      if (r.accel === null)
+        r.accel = a && r.vid === a.vid ? (r.speed - a.speed) / (delta * dt) : 0;
+      if (interpolate) {
+        if (count + ++filled > MAX_SAMPLES) throw Error("补帧后超过 40 万条样本");
+        const mid = { ...a, accel: r.accel, leaderId: "", leaderGap: null,
+          angle: normalizeAngle(a.angle + shortestAngleDelta(a.angle, r.angle) / 2) };
+        for (const k of ["x","y","speed"]) mid[k] = (a[k] + r[k]) / 2;
+        if (a.lane === r.lane) mid.pos = (a.pos + r.pos) / 2;
+        if (!steps.has(step-1)) steps.set(step-1, []);
+        steps.get(step-1).push(mid);
+      }
+      previous.set(id, { step, record: r });
+    }
+    for (const r of steps.get(step)) {
+      const leader = previous.get(r.leaderId);
+      if (leader?.step === step) r.leaderId = leader.record.vid;
+    }
+  }
+  return { filled, vehicles, splits: ids.size - vehicles };
+}
+
+function parseFcdXml(xmlText, opts = {}, network) {
+  checkXml(xmlText, FCD_BYTES);
   const doc = new DOMParser().parseFromString(xmlText, "application/xml");
   const parseErr = doc.querySelector("parsererror");
-  if (parseErr) {
+  if (parseErr || doc.documentElement.tagName !== "fcd-export") {
     throw new Error("XML 解析失败，请确认上传的是标准 SUMO FCD 输出文件");
   }
   const timesteps = doc.getElementsByTagName("timestep");
@@ -678,9 +771,10 @@ function parseFcdXml(xmlText, options) {
     throw new Error("未在 XML 中检测到 <timestep> 节点，请确认文件为标准 SUMO fcd-output");
   }
 
+  if (timesteps.length > 100001) throw Error("时间帧超过 100001 帧");
   // 自动探测步长 dt（默认 1 s）
   const rawTimes = [];
-  for (let i = 0; i < Math.min(timesteps.length, 30); i++) {
+  for (let i = 0; i < timesteps.length; i++) {
     const t = parseFloat(timesteps[i].getAttribute("time"));
     if (Number.isFinite(t)) rawTimes.push(t);
   }
@@ -690,18 +784,22 @@ function parseFcdXml(xmlText, options) {
     let minDiff = Infinity;
     for (let i = 1; i < rawTimes.length; i++) {
       const d = rawTimes[i] - rawTimes[i - 1];
-      if (d > 1e-4 && d < minDiff) minDiff = d;
+      if (d > 1e-8 && d < minDiff) minDiff = d;
     }
-    dt = Number.isFinite(minDiff) ? Math.round(minDiff * 100) / 100 : 1;
+    dt = Number.isFinite(minDiff) ? Number(minDiff.toFixed(8)) : 1;
   }
 
+  if (dt < 0.01 || dt > 60 || Math.abs(dt*100 - Math.round(dt*100)) > 1e-6)
+    throw Error("采样步长须为 0.01–60 秒，精确到百分之一秒");
   const posScale = 20;
   const speedScale = 100;
   const accelScale = 100;
   const gapScale = 20;
   const coreBound = Number(opts.coreBound || 108.5);
   const phases = Array.isArray(opts.phases) && opts.phases.length ? opts.phases : DEFAULT_PHASES;
-  const cycle = Number(opts.cycle) || phases.reduce((acc, p) => acc + p.duration, 0);
+  const cycle = checkPhases(phases, network);
+  if (opts.cycle != null && Math.abs(Number(opts.cycle) - cycle) > 1e-6) throw Error("周期与相位时长不符");
+  let rawSamples = 0;
 
   const seenSteps = new Map();
   let duplicateStepsRemoved = 0;
@@ -711,8 +809,10 @@ function parseFcdXml(xmlText, options) {
   for (let ti = 0; ti < timesteps.length; ti++) {
     const tsEl = timesteps[ti];
     const rawT = parseFloat(tsEl.getAttribute("time"));
-    if (!Number.isFinite(rawT) || rawT < 0) continue;
+    if (!Number.isFinite(rawT) || rawT < 0 || rawT > 7200 || rawT / dt > 100000.000001)
+      throw Error("仅支持 0–7200 秒且不超过 10 万个采样间隔的轨迹");
     const gridStep = Math.round(rawT / dt);
+    if (Math.abs(gridStep * dt - rawT) > 1e-6) throw Error("时间戳与采样步长不对齐");
     if (seenSteps.has(gridStep)) {
       duplicateStepsRemoved++;
       continue;
@@ -748,8 +848,13 @@ function parseFcdXml(xmlText, options) {
         invalidSamplesDropped++;
         continue;
       }
+      if (!network.matches(lane, x, y))
+        throw Error("车道或坐标不符合当前 R2 路网：" + (lane || "缺少车道"));
+      if (++rawSamples > MAX_SAMPLES) throw Error("超过 40 万条车辆样本");
       const cleanPos = Number.isFinite(pos) ? Math.max(0, pos) : 0;
-      const aligned = alignRampPose(lane, cleanPos, x, y, angle);
+      const aligned = vEl.getAttribute("pos") !== null && Number.isFinite(pos)
+        ? alignRampPose(lane, cleanPos, x, y, angle)
+        : { x, y, angle: normalizeAngle(angle) };
       const cleanGap = (leaderIdRaw && Number.isFinite(leaderGapRaw) && leaderGapRaw >= 0) ? leaderGapRaw : null;
       seenVid.add(vid);
       recs.push({
@@ -774,6 +879,8 @@ function parseFcdXml(xmlText, options) {
     throw new Error("未检测到有效的四轮车辆轨迹样本");
   }
 
+  if (seenSteps.size < 2) throw Error("有效时间点不足两个，无法动态回放");
+  const {filled, vehicles, splits} = prepareTracks(seenSteps, dt, rawSamples);
   const sortedSteps = Array.from(seenSteps.keys()).sort((a, b) => a - b);
   const validStartStep = sortedSteps[0];
   const validEndStep = sortedSteps[sortedSteps.length - 1];
@@ -797,8 +904,6 @@ function parseFcdXml(xmlText, options) {
   const halting = new Array(nSlots).fill(0);
   const validFlag = new Array(nSlots).fill(0);
 
-  // 先按车收集并补算缺失加速度（若外部 FCD 未开启 --fcd-output.acceleration）
-  const prevSpeedByVid = new Map();
   let totalSamples = 0;
   let coreSamples = 0;
   let coreStartStep = null;
@@ -825,13 +930,7 @@ function parseFcdXml(xmlText, options) {
         laneMap.set(rec.lane, laneIdx);
         lanes.push(rec.lane);
       }
-      let acc = rec.accel;
-      if (acc === null) {
-        const prev = prevSpeedByVid.get(rec.vid);
-        acc = prev !== undefined ? (rec.speed - prev) / dt : 0;
-      }
-      prevSpeedByVid.set(rec.vid, rec.speed);
-      rec.accel = acc;
+      const acc = rec.accel;
       rec.laneIdx = laneIdx;
 
       vehTypes.set(rec.vid, rec.typeCode);
@@ -889,27 +988,13 @@ function parseFcdXml(xmlText, options) {
     totalDenseSamples += n;
   }
 
+  if (totalDenseSamples !== totalSamples || totalSamples > MAX_SAMPLES) throw Error("轨迹长度校验失败");
   const buffer = new ArrayBuffer(totalDenseSamples * RECORD_STRIDE);
   const dv = new DataView(buffer);
   let writeOffset = 0;
-  let interpolatedHoles = 0;
 
-  for (let i = 0; i < sortedVids.length; i++) {
-    const vid = sortedVids[i];
-    const track = vehTracks.get(vid);
-    const byStep = new Map();
-    for (let k = 0; k < track.length; k++) byStep.set(track[k].step, track[k].rec);
-    const s0 = track[0].step;
-    const s1 = track[track.length - 1].step;
-    let lastRec = track[0].rec;
-    for (let st = s0; st <= s1; st++) {
-      let rec = byStep.get(st);
-      if (rec) {
-        lastRec = rec;
-      } else {
-        rec = lastRec;
-        interpolatedHoles++;
-      }
+  for (const vid of sortedVids) {
+    for (const { rec } of vehTracks.get(vid)) {
       const b = writeOffset * RECORD_STRIDE;
       dv.setInt16(b, Math.round(clamp(rec.x, -1638, 1638) * posScale), true);
       dv.setInt16(b + 2, Math.round(clamp(rec.y, -1638, 1638) * posScale), true);
@@ -933,6 +1018,7 @@ function parseFcdXml(xmlText, options) {
 
   // 逐周期完整统计（与离线构建保持一致）
   const cycles = [];
+  let cursor = 0;
   const numCycleBuckets = timelineEnd > 0 ? Math.ceil(timelineEnd / cycle) : 1;
   for (let ci = 0; ci < numCycleBuckets; ci++) {
     const cStart = ci * cycle;
@@ -940,16 +1026,11 @@ function parseFcdXml(xmlText, options) {
     let vSteps = 0;
     let vehSum = 0;
     let spdSum = 0;
-    for (let si = 0; si < sortedSteps.length; si++) {
-      const st = sortedSteps[si];
-      const t = st * dt;
-      const inBucket = (ci === 0 && t >= cStart - 1e-6 && t <= cEnd + 1e-6) ||
-        (ci > 0 && t > cStart + 1e-6 && t <= cEnd + 1e-6);
-      if (inBucket) {
-        vSteps++;
-        vehSum += activeAll[st];
-        spdSum += avgSpeedKmh[st];
-      }
+    while (cursor < sortedSteps.length && sortedSteps[cursor] * dt <= cEnd + 1e-6) {
+      const st = sortedSteps[cursor++];
+      vSteps++;
+      vehSum += activeAll[st];
+      spdSum += avgSpeedKmh[st];
     }
     cycles.push({
       index: ci + 1,
@@ -991,11 +1072,13 @@ function parseFcdXml(xmlText, options) {
       duplicateStepsRemoved,
       invalidSamplesDropped,
       nonFourWheelDropped,
-      interpolatedHoles,
+      interpolatedHoles: filled,
+      splitTracks: splits,
+      rawSamples,
       coreStart: coreStartStep !== null ? coreStartStep * dt : 0,
       coreEnd: coreEndStep !== null ? coreEndStep * dt : 0,
       coreDuration: Math.round(coreSteps * dt * 100) / 100,
-      demandWindowEnd: Math.min(768, timelineEnd),
+      demandWindowEnd: timelineEnd,
       cycleLength: cycle,
       totalCycles: Number((effectiveDuration / cycle).toFixed(2)),
       fullCycles,
@@ -1012,7 +1095,7 @@ function parseFcdXml(xmlText, options) {
       validFlag,
     },
     stats: {
-      recordedVehicles: vehiclesMeta.length,
+      recordedVehicles: vehicles,
       samples: totalSamples,
       coreSamples,
       byType,

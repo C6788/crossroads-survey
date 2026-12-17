@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { saveFile } from '../download'
 import { ref } from 'vue'
 import { Download, FileArchive, X } from 'lucide-vue-next'
 import archives from '../downloads.json'
@@ -20,15 +21,7 @@ function zipBlob(base64: string) {
 
 function download({ id, filename }: (typeof archives)[number]) {
   const data = document.getElementById('archive-' + id)?.textContent
-  const link = document.createElement('a')
-  link.download = filename
-  link.href = data
-    ? URL.createObjectURL(zipBlob(data))
-    : './downloads/' + encodeURIComponent(filename)
-  document.body.append(link)
-  link.click()
-  link.remove()
-  if (data) setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+  saveFile(filename, data ? zipBlob(data) : './downloads/' + encodeURIComponent(filename), 60_000)
 }
 
 function downloadAll(event: MouseEvent) {

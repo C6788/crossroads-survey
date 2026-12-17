@@ -15,7 +15,7 @@ import {
   type Observation,
   type Turn,
 } from '../src/survey/types.ts'
-import { locate, position, queueAt, activeAt } from '../src/survey/motion.ts'
+import { tripSnapshots, locate, position, queueAt, activeAt } from '../src/survey/motion.ts'
 
 export function randomFor(id: string) {
   let s = 139
@@ -475,9 +475,7 @@ function calibrate(s: Survey) {
 }
 export function indexTrips(s: Survey) {
   s.trips.sort((a, b) => a.start - b.start)
-  s.snapshots = Array.from({ length: 361 }, (_, i) =>
-    s.trips.flatMap((r, j) => (r.start < (i + 1) * 10 && r.end >= i * 10 ? [j] : [])),
-  )
+  s.snapshots = tripSnapshots(s.trips, 3600)
 }
 export function planTrips(s: Survey, shifts = new Map<string, number>(), pass = 0, config = calibrate(s)) {
   s.trips = bearings.flatMap((dir) => schedule(s, dir, config.tuning, shifts, config.adjustments))

@@ -1,7 +1,7 @@
+import { saveFile } from '../download'
 import {
   directions,
   mean,
-  round,
   clock,
   percentile,
   classes,
@@ -54,18 +54,8 @@ export function intervals(data: Observation[], minutes: number, from = 0, until 
     }
   })
 }
-export const totals = summarize(rows)
-export const byDir = directions.map((dir) => ({ dir, ...summarize(rows.filter((r) => r.dir === dir)) }))
-export const peak = intervals(rows, 15).reduce((a, b) => (a.n >= b.n ? a : b))
-export const phf = round(rows.length / (4 * peak.n))
-export const longest = queues.reduce((a, b) => (a.max > b.max ? a : b))
 export function download(name: string, body: string) {
-  const url = URL.createObjectURL(new Blob(['\uFEFF', body], { type: 'text/csv;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name + '.csv'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 3000)
+  saveFile(name + '.csv', new Blob(['\uFEFF', body], { type: 'text/csv;charset=utf-8' }))
 }
 export function exportTable(name: string, data: (string | number | null)[][]) {
   download(

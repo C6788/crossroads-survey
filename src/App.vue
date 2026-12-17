@@ -14,17 +14,17 @@ async function toggleFull() {
 }
 </script>
 <template>
-  <div :class="{ shell: !$route.meta.standalone, 'home-shell': $route.path === '/', 'control-shell': $route.path === '/control' }">
+  <div :class="{ shell: !$route.meta.standalone, 'home-shell': $route.path === '/', 'dated-shell': $route.path === '/' || $route.path === '/analysis', 'control-shell': $route.path === '/control' }">
     <header v-if="!$route.meta.standalone" class="topbar card">
       <RouterLink class="brand" to="/">
         <i class="sprite traffic"></i>
         <div>
           <h1>十字路口交通调查</h1>
           <small v-if="$route.path === '/control'">公常路 × 光侨路 · SUMO 仿真</small>
-          <small v-else>公常路 × 光侨路 · {{ $route.path === '/' && isSunday ? '周日' : '周五' }} 17:00–18:00</small>
+          <small v-else>公常路 × 光侨路 · {{ isSunday ? '周日' : '周五' }} 17:00–18:00</small>
         </div>
       </RouterLink>
-      <div v-if="$route.path === '/'" class="day-switch" role="group" aria-label="回放日期">
+      <div v-if="$route.path === '/' || $route.path === '/analysis'" class="day-switch" role="group" aria-label="调查日期">
         <button :aria-pressed="!isSunday" title="12 月 11 日 · 周五" @click="isSunday = false">周五</button>
         <button :aria-pressed="isSunday" title="12 月 6 日 · 周日" @click="isSunday = true">周日</button>
       </div>
@@ -58,7 +58,7 @@ async function toggleFull() {
         返回全景。
       </p>
       <p>
-        首页可切换周五与周日，保留当前时间、倍速和视角。拖动时间轴或输入时间跳转，周五的 L5B 标记和周日的
+        首页和成果分析共用周五、周日选择。首页切换日期时保留当前时间、倍速和视角。拖动时间轴或输入时间跳转，周五的 L5B 标记和周日的
         L1、L2、L3 色条可直接定位片段。
       </p>
       <p>
@@ -69,7 +69,7 @@ async function toggleFull() {
         日配时分别校时，依次放行西、东、南、北。屏幕车队、行人和缺失轨迹为模拟。南侧两段行人配时已按复核方向互换。
       </p>
       <p>
-        「数据展示」打开 SUMO 四轮仿真，可在右上角打开周五调查表或返回首页。调查表和成果分析中的回放链接会切回周五。周日原表可在首页「周日拟合说明」中查看。
+        「数据展示」打开 SUMO 四轮仿真，可在右上角返回首页。周五原表可通过「下载数据」获取。周日原表可在首页「周日拟合说明」中查看。
       </p>
     </Dialog>
   </div>
@@ -78,9 +78,9 @@ async function toggleFull() {
 .control-shell.shell { width: min(96vw, 1690px); padding-block: clamp(12px, 2.1vh, 24px); }
 @media (min-width: 741px) and (max-width: 970px) {
   .topbar nav a { font-size: 13px; padding-inline: 0.5em; }
-  .home-shell .brand small { letter-spacing: 0; font-size: 10px; }
-  .home-shell .brand h1 { font-size: 17px; }
-  .home-shell .traffic { display: none; }
+  .dated-shell .brand small { letter-spacing: 0; font-size: 10px; }
+  .dated-shell .brand h1 { font-size: 17px; }
+  .dated-shell .traffic { display: none; }
 }
 @media (max-width: 450px) {
   .topbar nav a { font-size: 12px; padding-inline: 3px; }
@@ -110,19 +110,19 @@ async function toggleFull() {
   }
 }
 @media (max-width: 740px) {
-  .home-shell .topbar {
+  .dated-shell .topbar {
     display: grid;
     grid-template-columns: 1fr auto auto;
     gap: 8px;
   }
-  .home-shell .day-switch {
+  .dated-shell .day-switch {
     grid-column: 2 / 4;
   }
-  .home-shell nav {
+  .dated-shell nav {
     grid-column: 1 / 3;
     grid-row: 2;
   }
-  .home-shell .utilities {
+  .dated-shell .utilities {
     grid-column: 3;
     grid-row: 2;
     padding-left: 0;
@@ -135,15 +135,15 @@ async function toggleFull() {
   .day-switch button {
     padding: 0.54em 0.64em;
   }
-  .home-shell .brand small {
+  .dated-shell .brand small {
     letter-spacing: 0;
   }
 }
 @media (max-width: 380px) {
-  .home-shell .traffic {
+  .dated-shell .traffic {
     display: none;
   }
-  .home-shell .topbar {
+  .dated-shell .topbar {
     gap: 6px;
   }
 }

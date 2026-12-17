@@ -265,9 +265,9 @@ export function mountSimulation(root) {
       setText(dom.cycleValue, String(spec.cycle));
       if (dom.effectiveDurValue) setText(dom.effectiveDurValue, String(ds.effectiveDuration));
       if (dom.stageCountTag) {
-        setText(dom.stageCountTag, "四轮全量 " + spec.stats.recordedVehicles + " 辆 · " + ds.totalCycles + " 周期");
+        setText(dom.stageCountTag, (spec.isExternal ? "导入 " : "四轮全量 ") + spec.stats.recordedVehicles + " 辆 · " + ds.totalCycles + " 周期");
       }
-      if (dom.demandMarker && maxDur > 0 && ds.demandWindowEnd < maxDur) {
+      if (!spec.isExternal && dom.demandMarker && maxDur > 0 && ds.demandWindowEnd < maxDur) {
         dom.demandMarker.hidden = false;
         dom.demandMarker.style.left = ((ds.demandWindowEnd / maxDur) * 100).toFixed(3) + "%";
         dom.demandMarker.title = "实测需求发车窗截止 " + ds.demandWindowEnd + " s（后段为全量清网周期）";
@@ -305,16 +305,34 @@ export function mountSimulation(root) {
       forceSyncCurrentFrame(true);
     }
 
-    function forceSyncCurrentFrame(updateTransport) {
-      if (!activeModel) return;
+    function updateScene(now) {
       currentSignal = Parser.getSignalInfo(activeModel.spec, state.time);
       sceneRenderer.updateSignals(currentSignal);
       updateSignalDOM(currentSignal);
-      lastMetrics = sceneRenderer.updateVehiclesAndTrails(state.time, performance.now() / 1000);
+      lastMetrics = sceneRenderer.updateVehiclesAndTrails(state.time, now / 1000);
+    }
+
+    function forceSyncCurrentFrame(updateTransport) {
+      if (!activeModel) return;
+      updateScene(performance.now());
       updateMetricsDOM(lastMetrics);
       metricsChart.draw(activeModel, state.time, state.lockedVehicleSeries);
       syncTimeDOM(!!updateTransport);
       sceneRenderer.renderFrame();
+    }
+
+    let network;
+    const getNetwork = () => network ??= Parser.r2Network(REPLAY);
+    function importScheme(xml, options) {
+      const { scheme, model } = Parser.parseFcdXml(xml, options, getNetwork());
+      if (schemeById.has(scheme.id)) throw Error("方案编号重复");
+      schemesList.push(scheme);
+      schemeById.set(scheme.id, scheme);
+      dataModels.set(scheme.id, model);
+      interaction.rebuildSchemeTabs();
+      state.time = 0;
+      activateScheme(scheme.id, { silent: true });
+      return scheme;
     }
 
     const interaction = Interaction.createInteractionController({
@@ -327,14 +345,8 @@ export function mountSimulation(root) {
       getActiveModel: () => activeModel,
       getSchemes: () => schemesList,
       onSelectScheme: (id) => activateScheme(id),
-      onImportScheme: (schemeObj, modelObj) => {
-        schemesList.push(schemeObj);
-        schemeById.set(schemeObj.id, schemeObj);
-        dataModels.set(schemeObj.id, modelObj);
-        interaction.rebuildSchemeTabs();
-        state.time = 0;
-        activateScheme(schemeObj.id, { silent: true });
-      },
+      importScheme,
+      getNetwork,
       onStateChanged: (updateTransport) => {
         forceSyncCurrentFrame(updateTransport);
       },
@@ -378,10 +390,7 @@ export function mountSimulation(root) {
       sceneRenderer.updateCamera();
 
       if (activeModel) {
-        lastMetrics = sceneRenderer.updateVehiclesAndTrails(state.time, now / 1000);
-        currentSignal = Parser.getSignalInfo(activeModel.spec, state.time);
-        sceneRenderer.updateSignals(currentSignal);
-        updateSignalDOM(currentSignal);
+        updateScene(now);
         syncTimeDOM(false);
 
         uiAccumulator += dt;
@@ -498,14 +507,7 @@ export function mountSimulation(root) {
         }));
       },
       importFcdXml(xmlText, options) {
-        const parsed = Parser.parseFcdXml(xmlText, options);
-        schemesList.push(parsed.scheme);
-        schemeById.set(parsed.scheme.id, parsed.scheme);
-        dataModels.set(parsed.scheme.id, parsed.model);
-        interaction.rebuildSchemeTabs();
-        state.time = 0;
-        activateScheme(parsed.scheme.id, { silent: true });
-        return parsed.scheme.id;
+        return importScheme(xmlText, options).id;
       },
       snapshotScene() {
         const info = sceneRenderer.getRenderInfo();
