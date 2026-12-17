@@ -181,7 +181,7 @@ nav,
 nav {
   gap: 0.45em;
 }
-nav a {
+nav :is(a, .download-data) {
   white-space: nowrap;
   line-height: 1.45;
   text-align: center;
@@ -191,6 +191,12 @@ nav a {
   padding: 0.53em 1em;
   font-weight: 500;
 }
+nav .download-data {
+  color: #086dae;
+  background: var(--light);
+  gap: 0.38em;
+}
+nav .download-data:hover { background: #d4edff; }
 nav a:hover,
 .icon-btn:hover {
   background: var(--light);
@@ -271,7 +277,7 @@ main {
   nav {
     gap: 0.25em;
   }
-  nav a {
+  nav :is(a, .download-data) {
     padding: 0.58em 0.75em;
   }
   .utilities {
@@ -315,6 +321,10 @@ main {
     padding-block: 0.54em;
   }
 }
+@media (max-width: 920px) {
+  nav .download-data svg { display: none; }
+  nav :is(a, .download-data) { padding-inline: 0.45em; }
+}
 @media (max-width: 740px) {
   .shell:not(.home-shell) {
     padding-top: 12px;
@@ -337,7 +347,7 @@ main {
     width: 100%;
     order: 3;
   }
-  nav a {
+  nav :is(a, .download-data) {
     flex: 1;
     font-size: 14px;
     padding: 7px 5px;

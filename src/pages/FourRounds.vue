@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { House, Table2, TrafficCone } from 'lucide-vue-next'
+import DownloadData from '../components/DownloadData.vue'
 import { mountSimulation } from '../sumo/mount.js'
 import styles from '../styles/four-rounds.css?inline'
 
@@ -147,6 +148,7 @@ onBeforeUnmount(() => dispose?.())
               <RouterLink to="/control" title="智能配时" aria-label="智能配时">
                 <TrafficCone :size="17" /><span>智能配时</span>
               </RouterLink>
+            <DownloadData />
             <RouterLink to="/data" title="周五调查表" aria-label="周五调查表">
               <Table2 :size="17" /><span>调查表</span>
             </RouterLink>

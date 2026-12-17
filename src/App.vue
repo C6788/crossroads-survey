@@ -4,6 +4,7 @@ import { Maximize, Minimize, CircleHelp } from 'lucide-vue-next'
 
 import { isSunday } from './survey/homeReplay'
 import Dialog from './components/Dialog.vue'
+import DownloadData from './components/DownloadData.vue'
 const help = ref(false)
 const full = ref(false)
 document.addEventListener('fullscreenchange', () => (full.value = !!document.fullscreenElement))
@@ -32,6 +33,7 @@ async function toggleFull() {
         <RouterLink to="/rounds">数据展示</RouterLink>
         <RouterLink to="/control">智能配时</RouterLink>
         <RouterLink to="/analysis">成果分析</RouterLink>
+        <DownloadData />
       </nav>
       <div class="utilities">
         <button class="icon-btn" title="使用说明" aria-label="使用说明" @click="help = true">

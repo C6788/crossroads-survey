@@ -1427,7 +1427,7 @@ kbd {
   gap: 6px;
   flex-shrink: 0;
 }
-.project-links a {
+.project-links :is(a, .download-data) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1441,9 +1441,10 @@ kbd {
   color: var(--accent-deep);
   border-radius: 8px;
 }
-.project-links a:hover, .project-links a:focus-visible { background: var(--accent-soft); }
-@media (max-width: 499px), (min-width: 981px) and (max-width: 1100px) {
+.project-links .download-data { background: none; border: 0; cursor: pointer; white-space: nowrap; }
+.project-links :is(a, .download-data):is(:hover, :focus-visible) { background: var(--accent-soft); }
+@media (max-width: 549px), (min-width: 981px) and (max-width: 1199px) {
   .project-links { gap: 1px; }
-  .project-links a { padding: 0 4px; }
+  .project-links :is(a, .download-data) { padding: 0 4px; }
   .project-links span { display: none; }
 }

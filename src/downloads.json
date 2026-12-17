@@ -1,0 +1,12 @@
+[
+  {
+    "id": "traffic",
+    "label": "交通调查分析结果",
+    "filename": "交通调查分析结果.zip"
+  },
+  {
+    "id": "pedestrians",
+    "label": "交通调查_行人数据分析包",
+    "filename": "交通调查_行人数据分析包.zip"
+  }
+]
