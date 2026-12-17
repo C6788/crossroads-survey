@@ -2,7 +2,8 @@
 import { ref } from 'vue'
 import { Maximize, Minimize, CircleHelp } from 'lucide-vue-next'
 
-import { isSunday } from './survey/homeReplay'
+import { pendingPage, pageFailed } from './router'
+import { isSunday, selectSunday, loadingSunday, sundayError } from './survey/day'
 import Dialog from './components/Dialog.vue'
 import DownloadData from './components/DownloadData.vue'
 const help = ref(false)
@@ -15,7 +16,7 @@ async function toggleFull() {
 </script>
 <template>
   <div :class="{ shell: !$route.meta.standalone, 'home-shell': $route.path === '/', 'dated-shell': $route.path === '/' || $route.path === '/analysis', 'control-shell': $route.path === '/control' }">
-    <header v-if="!$route.meta.standalone" class="topbar card">
+    <header v-if="$route.matched.length && !$route.meta.standalone" class="topbar card">
       <RouterLink class="brand" to="/">
         <i class="sprite traffic"></i>
         <div>
@@ -25,8 +26,8 @@ async function toggleFull() {
         </div>
       </RouterLink>
       <div v-if="$route.path === '/' || $route.path === '/analysis'" class="day-switch" role="group" aria-label="调查日期">
-        <button :aria-pressed="!isSunday" title="12 月 11 日 · 周五" @click="isSunday = false">周五</button>
-        <button :aria-pressed="isSunday" title="12 月 6 日 · 周日" @click="isSunday = true">周日</button>
+        <button :aria-pressed="!isSunday" :disabled="loadingSunday" title="12 月 11 日 · 周五" @click="isSunday = false">周五</button>
+        <button :aria-pressed="isSunday" title="12 月 6 日 · 周日" @click="selectSunday" :disabled="loadingSunday">{{ loadingSunday ? '加载中' : sundayError ? '重试周日' : '周日' }}</button>
       </div>
       <nav aria-label="主导航">
         <RouterLink to="/">首页</RouterLink>
@@ -44,6 +45,8 @@ async function toggleFull() {
         </button>
       </div>
     </header>
+    <p v-if="pageFailed" class="load-message" role="alert">页面加载失败，请刷新后重试。</p>
+    <p v-else-if="pendingPage" class="load-message" role="status">正在加载{{ pendingPage }}…</p>
     <RouterView v-slot="{ Component }">
       <KeepAlive include="Home"><component :is="Component" /></KeepAlive>
     </RouterView>
@@ -75,6 +78,18 @@ async function toggleFull() {
   </div>
 </template>
 <style scoped>
+.load-message {
+  position: fixed;
+  z-index: 1000;
+  top: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.65rem 1rem;
+  border-radius: 0.8rem;
+  background: #fffefa;
+  box-shadow: 0 2px 12px #264e6a26;
+  pointer-events: none;
+}
 .control-shell.shell { width: min(96vw, 1690px); padding-block: clamp(12px, 2.1vh, 24px); }
 @media (min-width: 741px) and (max-width: 970px) {
   .topbar nav a { font-size: 13px; padding-inline: 0.5em; }

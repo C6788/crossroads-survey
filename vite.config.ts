@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { readFileSync } from 'node:fs'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [vue()],
   define: {
@@ -11,10 +11,10 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
-    modulePreload: false,
+    modulePreload: mode === 'offline' ? false : { polyfill: false },
     cssCodeSplit: false,
-    rollupOptions: {
+    rollupOptions: mode === 'offline' ? {
       output: { inlineDynamicImports: true, format: 'iife' },
-    },
+    } : {},
   },
-})
+}))

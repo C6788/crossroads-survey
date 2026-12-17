@@ -68,6 +68,6 @@ npm run build
 - `npm run data` 只做预处理，生成 `public/data/survey.json`、`public/data/sunday.json` 和[周五回放检验](survey/周五回放检验.md)。
 - `npm test` 重新生成数据，检查时间、车道、信号、记录数、快照、原始字段和模拟过线误差，并核验 SUMO 四轮回放数据。
 - `npm run dev` 重新生成数据并启动 Vite。修改 CSV 后重新运行。
-- `npm run build` 重新生成数据，执行 Vue 和 TypeScript 类型检查，构建 dist 目录和离线单文件。所有图表、原始数据及轨迹嵌入同一个页面，构建可能提示单个脚本较大。
+- `npm run build` 重新生成数据，执行 Vue 和 TypeScript 类型检查，构建 dist 目录和离线单文件。在线部署需使用完整的 dist 目录，保留 assets 下所有分包。首页先加载周五回放，周日数据、四轮仿真、智能配时和分析图表在首次使用时加载。离线版另行在内存中打包，所有图表、原始数据及轨迹嵌入同一个页面，构建可能提示单个脚本较大。
 
 数据口径和模拟边界见[调查数据与方法](survey/methods.md)。旧示例和第二轮演示配时文件保留作历史参考，当前构建不读取它们。生成的 JSON、dist 和 HTML 沿用项目的 Git 忽略规则。

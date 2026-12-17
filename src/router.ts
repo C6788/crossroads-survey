@@ -1,8 +1,10 @@
-import { createRouter, createWebHashHistory } from 'vue-router'
-import Home from './pages/Home.vue'
-import FourRounds from './pages/FourRounds.vue'
-import Control from './pages/Control.vue'
-import Analysis from './pages/Analysis.vue'
+import { ref } from 'vue'
+import { createRouter, createWebHashHistory, isNavigationFailure, NavigationFailureType } from 'vue-router'
+
+const Home = () => import('./pages/Home.vue')
+const FourRounds = () => import('./pages/FourRounds.vue')
+const Control = () => import('./pages/Control.vue')
+const Analysis = () => import('./pages/Analysis.vue')
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -15,4 +17,19 @@ export const router = createRouter({
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior: () => ({ top: 0 }),
+})
+
+export const pendingPage = ref('')
+export const pageFailed = ref(false)
+router.beforeEach(to => {
+  pageFailed.value = false
+  pendingPage.value = String(to.name ?? '')
+})
+router.afterEach((_to, _from, failure) => {
+  if (!isNavigationFailure(failure, NavigationFailureType.cancelled)) pendingPage.value = ''
+})
+router.onError(error => {
+  console.error(error)
+  pendingPage.value = ''
+  pageFailed.value = true
 })

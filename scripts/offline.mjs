@@ -1,17 +1,20 @@
-import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readFile, writeFile } from 'node:fs/promises'
+import { build } from 'vite'
 import archives from '../src/downloads.json' with { type: 'json' }
 
-const entry = 'dist/index.html'
-const html = await readFile(entry, 'utf8')
+// Build the standalone bundle in memory so dist stays split for the web.
+const { output: assets } = await build({ mode: 'offline', build: {
+  write: false, copyPublicDir: false, reportCompressedSize: false,
+} })
+const html = assets.find(a => a.fileName === 'index.html').source
 const script = html.match(/<script[^>]*src="([^"]+\.js)"[^>]*><\/script>/)
 const link = html.match(/<link[^>]*href="([^"]+\.css)"[^>]*>/)
 if (!script || !link) throw new Error('构建产物中缺少脚本或样式。')
-const [js, css, sheet] = await Promise.all([
-  readFile(join('dist', script[1]), 'utf8'),
-  readFile(join('dist', link[1]), 'utf8'),
-  readFile('public/media/traffic-icons.png', 'base64'),
-])
+const js = assets.find(a => './' + a.fileName === script[1])?.code
+const css = assets.find(a => './' + a.fileName === link[1])?.source
+if (!js || !css) throw new Error('未找到离线构建资源。')
+const sheet = await readFile('public/media/traffic-icons.png', 'base64')
 const styles = css.replace(
   /(?:\.\.\/|\.\/|\/)media\/traffic-icons\.png/g,
   () => 'data:image/png;base64,' + sheet,
