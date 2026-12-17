@@ -26,7 +26,7 @@ const groups = props.data.blocks.map((b) => ({
     </div>
     <p>
       时间轴蓝段为视频拟合，橙段为缺测空档。按邻近信号周期补入 {{ data.estimated.length }} 辆，合计回放
-      {{ data.trips.length }} 辆。补入车辆不计入视频统计。
+      {{ data.stream?.stops?.length ?? data.trips.length }} 辆。补入车辆不计入视频统计。
     </p>
     <p>
       按三组车流分别校准信号。夜间 L3

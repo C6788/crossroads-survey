@@ -104,6 +104,12 @@ export interface YieldEvent {
   walkers: number[]
 }
 export interface Survey {
+  stream?: {
+    span: number
+    urls: string[]
+    stops?: { dir: Direction; cross: number; seconds: number }[]
+    queues?: Record<string, number[]>
+  }
   people: PedTrip[]
   yields: YieldEvent[]
   date: string

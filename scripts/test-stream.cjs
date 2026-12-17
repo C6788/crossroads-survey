@@ -1,0 +1,62 @@
+// Run after npm run build with the same Playwright environment as test-offline.cjs.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const { preview } = require('vite')
+
+async function run() {
+  const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } })
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
+    const errors = [], requests = []
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('request', r => { if (r.url().includes('/replay-')) requests.push(r.url()) })
+    page.setDefaultTimeout(12000)
+    const ready = () => page.locator('.home[data-replay-ready=true]').waitFor()
+    const seek = async t => {
+      await page.locator('input[type=range]').fill(String(t))
+      await page.waitForFunction(t => Number(document.querySelector('input[type=range]').value) === t, t)
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    }
+    await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/#/?t=2112')
+    await ready()
+    assert.equal(await page.locator('input[type=time]').inputValue(), '17:35:12')
+    assert.ok(await page.evaluate(() => !!document.querySelector('canvas').getContext('webgl2')))
+    await page.locator('.buffer-rail i.ready').nth(3).waitFor()
+    assert.equal(requests.length, 4)
+    assert.equal(await page.locator('.buffer-rail i').nth(17).getAttribute('class'), 'ready')
+    await page.getByLabel('回放倍速').selectOption('10')
+    await page.locator('.buffer-rail i.ready').nth(4).waitFor()
+    await page.getByLabel('回放倍速').selectOption('1')
+    await page.context().setOffline(true)
+    await seek(2159.9)
+    await page.getByLabel('播放车流').click()
+    await page.waitForFunction(() => document.querySelector('input[type=time]').value === '17:36:00')
+    await page.getByLabel('暂停车流').click()
+    await seek(0)
+    await page.getByText('加载失败，点击重试').waitFor()
+    await page.context().setOffline(false)
+    await page.getByText('加载失败，点击重试').click()
+    await ready()
+    await seek(600)
+    await seek(3600)
+    await ready()
+    assert.equal(await page.locator('input[type=time]').inputValue(), '18:00:00')
+    await page.getByRole('button',{name:'周日',exact:true}).click()
+    await page.getByText('周日拟合说明',{exact:true}).first().waitFor()
+    await ready()
+    await page.getByText('实时数据统计').first().click()
+    await page.getByText('视频记录 2136 辆').waitFor()
+    await page.getByText('空档推算 650 辆').waitFor()
+    await page.getByText('成果分析',{exact:true}).first().click()
+    await page.locator('.metrics strong').first().waitFor()
+    assert.deepEqual((await page.locator('.metrics strong').allTextContents()).map(s => s.trim()),
+      ['2,136 辆','4.57 km/h','33.74 秒/车','88.95 米','879 辆','86.94%'])
+    assert.deepEqual(errors, [])
+    console.log('WebGL2, timestamp, lookahead, offline boundary, retry, seek, Sunday and analysis OK')
+  } finally {
+    await browser.close()
+    await server.close()
+  }
+}
+run().catch(e => { console.error(e); process.exitCode = 1 })

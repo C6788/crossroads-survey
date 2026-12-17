@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "npm run data && node scripts/test-replay.ts && node scripts/test-sumo.mjs && npm run test:control",
+    "test": "npm run data && node scripts/test-replay.ts && node scripts/test-parts.ts && node scripts/test-sumo.mjs && npm run test:control",
     "test:control": "node scripts/test-control.ts",
     "test:bridge": "python -m unittest discover -s bridge -p test_*.py",
     "test:control:browser": "node scripts/test-control-browser.cjs",

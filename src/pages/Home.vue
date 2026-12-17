@@ -16,6 +16,7 @@ import {
 } from 'lucide-vue-next'
 import SundayInfo from '../components/SundayInfo.vue'
 import { homeReplay as survey, isSunday, sundayReplay } from '../survey/homeReplay'
+import { createBuffer } from '../survey/buffer'
 import { createStage } from '../scene/stage'
 import { approaches } from '../scene/lanes'
 import { signal, lightNames, waitFor } from '../scene/timing'
@@ -41,6 +42,8 @@ const playing = ref(true),
   now = ref(0),
   live = ref(false),
   unavailable = ref(false)
+const buffer = createBuffer(survey)
+const { waiting, failed, buffered } = buffer
 const selected = ref<Direction | null>(null)
 const yielding = computed(() =>
   survey.value.yields.find((e) => e.walkers.length && e.start <= now.value && e.end > now.value),
@@ -73,7 +76,7 @@ const density = computed(() => {
   return count / (0.2 * roads.reduce((n, r) => n + r.inbound, 0))
 })
 const stops = computed(() =>
-  (sundayReplay.value?.trips ?? []).map((trip) => ({
+  sundayReplay.value?.stream?.stops ?? (sundayReplay.value?.trips ?? []).map((trip) => ({
     dir: trip.dir,
     cross: trip.cross,
     seconds: stoppedSeconds(trip),
@@ -148,11 +151,18 @@ function toggle() {
 function frame(stamp: number) {
   const dt = Math.max(0, (stamp - previous) / 1000)
   previous = stamp
-  if (playing.value) {
+  if (playing.value && !waiting.value) {
     elapsed = Math.min(3600, elapsed + dt * speed.value)
     if (elapsed === 3600) playing.value = false
   }
-  const next = stage?.draw(elapsed, Math.min(0.12, dt), survey.value)
+  const data = buffer.at(elapsed, speed.value)
+  if (!data) {
+    now.value = elapsed
+    painted = -1
+    raf = requestAnimationFrame(frame)
+    return
+  }
+  const next = stage?.draw(elapsed, Math.min(0.12, dt), data)
   if (
     visible.value
       ? Math.abs(elapsed - painted) >= 0.2
@@ -212,6 +222,7 @@ onActivated(() => {
   frame(previous)
 })
 onDeactivated(() => {
+  buffer.cancel()
   cancelAnimationFrame(raf)
   window.removeEventListener('keydown', keyboard)
   select(null)
@@ -223,8 +234,13 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <main class="home">
+  <main class="home" :aria-busy="waiting" :data-replay-ready="!waiting && !unavailable">
+    <div v-if="waiting && !unavailable" class="buffer-message card" role="status">
+      <button v-if="failed" @click="buffer.retry">加载失败，点击重试</button>
+      <span v-else>正在缓冲 {{ clock(now) }} 的回放…</span>
+    </div>
     <canvas
+      :class="{ pending: waiting }"
       ref="canvas"
       aria-label="三维交通回放，拖动旋转，滚轮缩放"
       @pointerdown="startDrag"
@@ -242,8 +258,8 @@ onBeforeUnmount(() => {
       @close="infoOpen = false"
       @jump="jumpToBlock"
     />
-    <div ref="tail" class="tail" hidden></div>
-    <div ref="labels" v-show="!visible && !unavailable">
+    <div v-show="!waiting" ref="tail" class="tail" hidden></div>
+    <div ref="labels" v-show="!visible && !unavailable && !waiting">
       <button
         v-for="dir in bearings"
         :key="dir"
@@ -266,7 +282,7 @@ onBeforeUnmount(() => {
           <BookOpen class="small-icon" />周日拟合说明
         </button>
       </template>
-      <aside v-else class="detail card">
+      <aside v-else v-show="!waiting" class="detail card">
         <div class="heading">
           <h2>{{ selected ? names[selected] : '全路口' }} · {{ clock(now) }}</h2>
           <button class="icon-btn" aria-label="返回全景" @click="select(null)"><X /></button>
@@ -389,6 +405,9 @@ onBeforeUnmount(() => {
           @change="setClock"
         />
         <div class="track">
+          <div v-if="buffered" class="buffer-rail" title="绿色表示已缓冲的回放时段">
+            <i v-for="(ready, i) of buffered" :key="i" :class="{ ready }"></i>
+          </div>
           <input
             type="range"
             aria-label="调查时间轴"
@@ -735,6 +754,26 @@ canvas:active {
   width: 8.7em;
   font-size: 0.92em;
 }
+.buffer-message {
+  position: absolute;
+  z-index: 8;
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%);
+  padding: 0.8em 1em;
+  white-space: nowrap;
+}
+canvas.pending { opacity: 0.3; }
+.buffer-rail {
+  position: absolute;
+  inset: -5px 0 auto;
+  display: flex;
+  background: #dce5ea;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.buffer-rail i { flex: 1; height: 3px; }
+.buffer-rail .ready { background: #158a70; }
 .track {
   position: relative;
   flex: 1;

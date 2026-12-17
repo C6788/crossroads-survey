@@ -22,7 +22,9 @@ export const analysis = computed(() => {
   const lengths = new Map(directions.map(dir => [dir, queueLabels.map((_, i) =>
     sunday ? 0 : queues.find(q => q.dir === dir && q.index === i + 1)?.max ?? null
   )]))
-  if (sunday) {
+  if (sunday?.stream?.queues) {
+    for (const d of directions) lengths.set(d, sunday.stream.queues[d])
+  } else if (sunday) {
     for (let t = 0; t < 3600; t++) {
       const minute = Math.floor(t / 60)
       for (const q of queueAt(activeAt(sunday, t), t)) {
