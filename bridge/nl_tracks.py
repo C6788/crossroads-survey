@@ -23,9 +23,18 @@ body_types = dict(car='car', bike='bike', trike='trike', trike2='covered',
                   truck='dump', van='van', bus='bus')
 
 
+class ReplayMismatch(ValueError):
+    """A checked replay invariant failed. Never forward remote diagnostics to the UI."""
+
+
 def require(ok, message):
     if not ok:
-        raise ValueError(message)
+        raise ReplayMismatch(message)
+
+
+def signal_sha256(spans):
+    # Arrays of integer seconds and ASCII phase codes, identical to JSON.stringify.
+    return hashlib.sha256(json.dumps(spans, separators=(',', ':')).encode()).hexdigest()
 
 
 def junction_ranges():
@@ -85,7 +94,7 @@ def sample(cars, tick, types):
 def replay(r, tag, route, types, prefix):
     plan = r[tag]
     start, end, finish = r['start'], r['end'], r['finish']
-    recorded = {row[0]: row for row in plan['samples']}
+    require([s[0] for s in plan['samples']] == list(range(start, finish+1, 5)), 'missing sample')
     cars, frames = {}, []
     traffic.start(route, r['seed'])
     c = traffic.Controller()
@@ -94,11 +103,12 @@ def replay(r, tag, route, types, prefix):
     def capture():
         snap = [elapsed, *c.queue, c.cost[0] - initial_wait, sum(c.passes) - initial_count]
         if elapsed % 5 == 0:
-            require(snap == recorded[elapsed], f'{tag} queue/metric mismatch at {elapsed}')
+            require(snap == plan['samples'][(elapsed-start)//5], f'{tag} queue/metric mismatch at {elapsed}')
         if elapsed in (end, finish):
             metrics = plan['metrics' if elapsed == end else 'with_recovery']
-            require([after - before for before, after in zip(initial_arms, c.arm_cost)]
-                    == metrics['arms'], 'arm wait mismatch')
+            require([after - before for before, after in zip(initial_arms, c.arm_cost)] == metrics['arms']
+                    and c.queue == metrics['tail'] and snap[-2:] == [metrics['wait'], metrics['passed']],
+                    'summary mismatch')
         frames.append(snap[1:])
         sample(cars, elapsed, types)
 
@@ -131,10 +141,11 @@ def replay(r, tag, route, types, prefix):
                 'baseline state mismatch')
         capture()
         for a, b, arm, light in plan['spans']:
-            require(a == elapsed and a < b <= finish and arm in arms, 'invalid signal span')
+            require(type(a) is int and type(b) is int and a == elapsed and a < b <= finish
+                    and arm in arms and len(arm) == 1 and light in ('g', 'y', 'r'), 'invalid signal span')
             advance(3 * arms.index(arm) + 'gyr'.index(light), b-a, True)
         require(elapsed == finish and c.collisions == c.teleports == 0, 'invalid SUMO replay')
-        return dict(frames=frames, trips=list(cars.values()))
+        return dict(frames=frames, trips=list(cars.values()), signal_sha256=signal_sha256(plan['spans']))
     finally:
         sim.close()
 
@@ -142,16 +153,19 @@ def replay(r, tag, route, types, prefix):
 def pack(r):
     seed = r['seed']
     require(type(seed) == int and 78000000 <= seed < 78000120, 'invalid V5 group')
+    for key in ('start', 'end', 'finish'):
+        require(type(r[key]) is int and r[key] % 5 == 0, f'{key} must be an integer aligned to 5 s')
     require(0 <= r['start'] < r['end'] <= r['finish'] <= 1650, 'invalid window')
     route = Path(f'v5/data/test/{seed}.rou.xml')
     ref = json.loads(Path(f'v5/results/test/action/{seed}.json').read_text())
     require(hashlib.sha256(route.read_bytes()).hexdigest() == ref['demand_hash'] == r['route_hash'],
             'wrong route file')
     types = {v.get('id'): body_types[v.get('type')] for v in ET.parse(route).iter('vehicle')}
-    base = replay(r, 'base', route, types, ref['trace'])
     same = r['base']['spans'] == r['plan']['spans']
     if same:
-        require(r['base']['samples'] == r['plan']['samples'], 'identical signals but different samples')
+        for key in ('initial', 'samples', 'metrics', 'with_recovery'):
+            require(r['base'][key] == r['plan'][key], f'identical signals but different {key}')
+    base = replay(r, 'base', route, types, ref['trace'])
     plan = None if same else replay(r, 'plan', route, types, ref['trace'])
     result = dict(version=1, seed=seed, route_hash=r['route_hash'], start=r['start'],
                   end=r['end'], finish=r['finish'], base=base, plan=plan)
@@ -169,4 +183,8 @@ if __name__ == '__main__':
             (out / (name + '.b64')).write_text(text, encoding='ascii')
             print(name, 'verified', len(text), flush=True)
     else:
-        print('V5REPLAY ' + pack(json.load(sys.stdin)), flush=True)
+        try:
+            print('V5REPLAY ' + pack(json.load(sys.stdin)), flush=True)
+        except ReplayMismatch:
+            print('V5REPLAY_ERROR mismatch', flush=True)
+            sys.exit(2)

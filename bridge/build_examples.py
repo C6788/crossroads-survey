@@ -2,6 +2,7 @@
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 from pathlib import Path
 
@@ -15,11 +16,20 @@ def check(result, tracks):
     for name in ['base', 'plan']:
         row, trace = result[name], replay[name] or replay['base']
         if not replay[name]:
-            assert row['spans'] == result['base']['spans']
+            for key in ('spans', 'initial', 'samples', 'metrics', 'with_recovery'):
+                assert row[key] == result['base'][key]
+        assert trace['signal_sha256'] == hashlib.sha256(
+            json.dumps(row['spans'], separators=(',', ':')).encode()).hexdigest()
         assert len(trace['frames']) == replay['finish'] - replay['start'] + 1
         assert [[replay['start'] + t, *frame] for t, frame in enumerate(trace['frames']) if t % 5 == 0] == row['samples']
+        arms = [0] * 4
         for t, frame in enumerate(trace['frames'][1:]):
+            arms = [a + q for a, q in zip(arms, frame[:4])]
             assert frame[4] == trace['frames'][t][4] + sum(frame[:4])
+            for key, stop in [('metrics', 'end'), ('with_recovery', 'finish')]:
+                if replay['start'] + t + 1 == replay[stop]:
+                    m = row[key]
+                    assert m['arms'] == arms and frame == [*m['tail'], m['wait'], m['passed']]
         for vid, body, lane, t0, points in trace['trips']:
             assert vid[0] in 'WNES' and vid[1] in '123' and lane >= 0
             assert t0 >= replay['start'] and t0 + len(points) <= replay['finish'] + 1

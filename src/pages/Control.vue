@@ -7,7 +7,9 @@ import { cases, clock, cn, colors, decode, describe, dirs, exportFile, fmt, ink,
   type Decision, type Example, type Pair, type Side } from '../control/replay'
 
 const examples: Example[] = JSON.parse(raw)
-const canConnect = location.protocol === 'http:' && !import.meta.env.DEV
+// A static deployment (including GitHub Pages) never probes a visitor's machine.
+const canConnect = !import.meta.env.DEV && location.protocol === 'http:' && location.hostname === '127.0.0.1'
+const demoLabel = location.protocol === 'file:' ? '离线演示' : import.meta.env.DEV ? '独立预览' : '在线演示'
 const seedName = (id: number) => cases[(id-78000000)%12]
 const groupNumber = (id: number) => Math.floor((id-78000000)/12)
 const seed = computed(() => 78000000 + scenario.value + group.value*12)
@@ -92,7 +94,10 @@ async function display(ex: Example, i: number) {
 async function loadExample(i:number) {
   if (i<0 || busy.value) return
   try { await display(examples[i],i) }
-  catch { note('未能载入示例，请使用支持 gzip 解压的新版浏览器。',true) }
+  catch {
+    demo.value = examples.findIndex(ex => ex.result === r.value)
+    note('示例校验失败。请使用支持 gzip 和 Web Crypto 的浏览器，并检查轨迹文件。',true)
+  }
 }
 async function status() {
   if (!canConnect || busy.value || disposed) return
@@ -117,6 +122,7 @@ async function send(mode:'run'|'preview'|'stop') {
       headers:{'Content-Type':'application/json','X-Sumo-Local':'v1'},
       body:JSON.stringify({text:draft.value.trim(),seed:seed.value,start:start.value,preview:mode==='preview',stop:mode==='stop'})})
     const data = await response.json()
+    if (!response.ok && data.ok) throw Error('请求失败')
     if (!data.ok) { note((data.error || '未能执行。')+' 当前回放未改变。',true); return }
     if (mode === 'stop') note('已释放模型。下次提交时会重新加载。')
     else if (mode === 'preview') note('解析结果　'+goalText(data.result.goal)+'。当前回放未改变。')
@@ -124,7 +130,11 @@ async function send(mode:'run'|'preview'|'stop') {
       await display(data,-1)
       note('新方案已载入。模型空闲 3 分钟后自动释放。')
     }
-  } catch { if (!disposed) note('本次未能取得匹配的三维轨迹。请检查本机服务，当前回放未改变。',true) }
+  } catch (ex) {
+    if (disposed) return
+    const reason = ex instanceof Error && ex.message.includes('不匹配') ? ex.message : '配时请求失败，请检查本机服务。'
+    note(reason+' 当前回放未改变。',true)
+  }
   finally { window.clearInterval(timer); busy.value=false; void status() }
 }
 function key(e:KeyboardEvent) {
@@ -198,8 +208,7 @@ onBeforeUnmount(() => {
         <section class="card composer">
           <div class="row">
             <h2><Sparkles />自然语言配时</h2>
-            <button v-if="loaded" class="link" :disabled="busy" @click="send('stop')"><Power />释放模型</button>
-            <span v-else class="source">{{ online?'模型按需加载':'离线演示' }}</span>
+            <span class="source">{{ online ? '完整配时' : demoLabel + ' · 仅回放' }}</span>
           </div>
           <label class="examples">示例回放
             <select :value="demo" :disabled="busy" aria-label="示例回放" @change="loadExample(Number(($event.target as HTMLSelectElement).value))">
@@ -225,10 +234,12 @@ onBeforeUnmount(() => {
               <button :disabled="busy" @click="send('preview')">解析</button>
               <button :disabled="busy" class="primary" @click="send('run')">{{ busy?'正在处理':'执行配时' }}<ArrowRight /></button>
             </div>
+            <button v-if="loaded" class="link release" :disabled="busy" @click="send('stop')"><Power />释放模型</button>
           </template>
           <div v-else class="offline">
-            <p>选择示例，查看同一车流下两套配时的实际仿真过程。</p>
-            <p>要输入新指令，请双击“启动三维智能配时.cmd”。</p>
+            <p>可切换 {{ examples.length }} 组预计算的 SUMO 回放，比较同一车流下的两套配时。</p>
+            <p v-if="canConnect">本机桥接服务未就绪。请检查第五轮客户端配置或重新启动服务。</p>
+            <p v-else>此页面不能提交新指令。完整配时需要在已接入第五轮服务的电脑上启动本地客户端。</p>
           </div>
           <p role="status" v-if="message || edited" :class="{loss:error}">{{ message || '输入已改变，当前仍显示上次结果。' }}</p>
         </section>
@@ -283,7 +294,7 @@ onBeforeUnmount(() => {
       </div>
       <p>计时从 330 秒预热结束后开始。上方两条相位带按同一时间轴对齐，浅色为恢复段。绿色数字表示改善，橙色表示变差。等待含停车和待发车辆，单位为车秒。</p>
       <p>基线为第五轮 PPO 与 7B 动作收益及风险评估。使用已知测试车流试算，优先指令允许全口等待最多增加 8%。明确指定秒数时按相位边界执行。每条指令独立计算。</p>
-      <p>路口模型沿用调查首页。车辆按 SUMO 逐秒位置和实际转向映射至相应车道，路口内部按行进比例插值。排队、通过量和等待取自原仿真，含画面外车辆。右转让行，未模拟行人。仅供仿真演示。</p>
+      <p>第五轮使用简化路网，东、南、北进口的直行车道各比首页少一条。轨迹按转向与逐秒进度映射，额外车道不分摊车流。排队、通过量和等待来自原仿真，包含画面外车辆。右转让行，未模拟行人。结果仅适用于该仿真路网。</p>
     </section>
   </main>
 </template>

@@ -66,6 +66,7 @@ textarea {margin:.84em 0 .72em;line-height:1.55;font-size:1.09em;padding:.63em .
 .conditions label {font-size:.9em;color:var(--grey);min-width:0}
 .conditions select {margin-top:5px;font-size:1.06em}
 .submit {margin-top:1em}
+.release {margin-top:.8em}
 .submit button {padding:.67em 1.26em;border:1px solid #d6e4ec;border-radius:10px;font-weight:600;color:var(--accent)}
 .submit .primary {flex:1;color:white;border-color:transparent}
 p,small {color:var(--grey);font-size:.91em;line-height:1.65}

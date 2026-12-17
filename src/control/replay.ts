@@ -5,9 +5,11 @@ import { routeFor } from '../scene/routes.ts'
 export type Light = 'g' | 'y' | 'r'
 export type Span = [number, number, Direction, Light]
 export type Side = 'base' | 'plan'
-export type Metrics = { wait: number; arms: number[]; passed: number; tail: number[] }
+export type Metrics = { wait: number; arms: number[]; passed: number; tail: number[]
+  active: number; pending: number; aged: number; long: number }
 type Plan = {
   name: string; spans: Span[]; samples: number[][]; metrics: Metrics; target_wait: number
+  with_recovery: Metrics; initial: Metrics
   green: number[]; edits: [number, Direction, number, string, string][]; limited: number
 }
 export interface Decision {
@@ -19,7 +21,7 @@ export interface Decision {
 }
 export type Example = { result: Decision; tracks: string }
 type Path = [string, Body, number, number, number[]]
-type Tracks = { frames: number[][]; trips: Path[] }
+type Tracks = { frames: number[][]; trips: Path[]; signal_sha256: string }
 interface Recording {
   version: number; seed: number; route_hash: string; start: number; end: number; finish: number
   base: Tracks; plan: Tracks | null
@@ -55,19 +57,25 @@ export function describe(name: string) {
   return clock(Number(t)) + ' 从' + cn[ab[0] as Direction] + '进口调 5 秒给' + cn[ab[1] as Direction] + '进口'
 }
 
+// V5 yield network: count the distinct fromLane values of inbound dir="s"
+// connections in v5/yield/intersection.net.xml. The two outer lanes are
+// dedicated to turns. Do not spread one simulated queue across extra lanes.
 const through = { W: 4, N: 2, E: 3, S: 2 }
+export function displayLane(dir: Direction, turn: Turn, index: number) {
+  const road = approaches[bearings.indexOf(dir)]
+  // SUMO counts from the right edge, the survey from the median. A vehicle
+  // sampled only after crossing can have an exit lane instead of its entry lane.
+  const thru = Math.max(1, Math.min(index, through[dir]))
+  if (turn === '左转') return Math.floor((road.left - 1) / 2)
+  if (turn === '右转') return road.lanes.length - 1 // routeFor uses the separate slip curve
+  return road.left + Math.round((through[dir] - thru) * (road.straight - 1) / (through[dir] - 1))
+}
 const turns: Turn[] = ['左转','直行','右转']
 function project([id, body, index, start, samples]: Path): Trip | null {
   if (samples.length < 2) return null
   const dir = id[0] as Direction
   const turn = turns[Number(id[1]) - 1]
-  const road = approaches[bearings.indexOf(dir)]
-  // SUMO counts lanes from the right edge including the slip lane. The survey
-  // counts main lanes from the median, with a separate right-turn curve.
-  const thru = Math.max(1, Math.min(index, through[dir]))
-  const lane = turn === '左转' ? Math.floor((road.left - 1) / 2)
-    : turn === '右转' ? road.lanes.length - 1
-    : road.left + Math.round((through[dir] - thru) * (road.straight - 1) / (through[dir] - 1))
+  const lane = displayLane(dir, turn, index)
   const path = routeFor(dir, lane, turn)
   const span = turn === '右转' ? 12 : path.finish - 200 - path.stop
   const points: number[] = []
@@ -83,10 +91,44 @@ function project([id, body, index, start, samples]: Path): Trip | null {
   return { id, body, dir, turn, lane, start, end, cross, paint, points,
     target: cross, duration: end-start, simTravel: cross-start }
 }
+const equal = (a:number[], b:number[]) => a.length === b.length && a.every((n,i) => n === b[i])
+function sameMetrics(a: Metrics, b: Metrics) {
+  return equal(a.arms, b.arms) && equal(a.tail, b.tail) &&
+    (['wait','passed','active','pending','aged','long'] as const).every(k => a[k] === b[k])
+}
+
+async function verify(record: Tracks, row: Plan, r: Decision) {
+  // Same compact JSON as nl_tracks.signal_sha256 (integer times, ASCII codes).
+  const bytes = new TextEncoder().encode(JSON.stringify(row.spans))
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  const hex = Array.from(digest, n => n.toString(16).padStart(2, '0')).join('')
+  if (hex !== record.signal_sha256) throw Error('信号配时与车辆轨迹不匹配。')
+  const frames = record.frames
+  if (frames.length !== r.finish-r.start+1 || row.samples.length !== (r.finish-r.start)/5+1 ||
+      row.samples.some(([t,...sample],i) => t !== r.start+5*i || !equal(sample,frames[i*5])))
+    throw Error('逐步采样与车辆轨迹不匹配。')
+  const waits = [0,0,0,0]
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i]
+    if (i) for (let j = 0; j < 4; j++) waits[j] += f[j]
+    if (f.length !== 6 || f[4] !== waits.reduce((a,b) => a+b) || (!i && f[5] !== 0))
+      throw Error('逐秒等待与排队不匹配。')
+    for (const k of ['metrics','with_recovery'] as const) {
+      if (i+r.start !== (k === 'metrics' ? r.end : r.finish)) continue
+      const m = row[k]
+      if (!equal(m.arms,waits) || !equal(f,[...m.tail,m.wait,m.passed]))
+        throw Error('汇总指标与逐秒轨迹不匹配。')
+    }
+  }
+  const target = dirs.reduce((sum,d,i) => sum + (!r.goal.arms || r.goal.arms.includes(d) ? row.metrics.arms[i] : 0), 0)
+  const green = [0,0,0,0]
+  for (const [a,b,arm,lamp] of row.spans)
+    if (lamp === 'g') green[dirs.indexOf(arm)] += Math.max(0,Math.min(b,r.end)-a)
+  if (row.target_wait !== target || !equal(row.green,green))
+    throw Error('目标等待或绿灯统计与轨迹不匹配。')
+}
+
 function scene(record: Tracks, row: Plan, r: Decision): Simulation {
-  if (record.frames.length !== r.finish-r.start+1 ||
-    row.samples.some(([t,...expected]) => expected.some((n,i) => n !== record.frames[t-r.start]?.[i])))
-    throw Error('车辆轨迹与配时统计不匹配。')
   const trips = record.trips.map(project).filter((t): t is Trip => !!t)
   const snapshots: number[][] = Array.from({ length: Math.floor(r.finish/10)+1 }, () => [])
   trips.forEach((trip, i) => {
@@ -101,8 +143,17 @@ export async function decode({result:r, tracks}: Example): Promise<Pair> {
   const data: Recording = await new Response(stream).json()
   if (data.version !== 1 || data.route_hash !== r.route_hash || data.seed !== r.seed ||
      data.start !== r.start || data.end !== r.end || data.finish !== r.finish ||
-     (!data.plan && JSON.stringify(r.base.spans) !== JSON.stringify(r.plan.spans)))
+     ![r.start,r.end,r.finish].every(t => Number.isInteger(t) && t%5 === 0) ||
+     !(0 <= r.start && r.start < r.end && r.end <= r.finish && r.finish <= 1650))
     throw Error('车流或仿真时段与结果不匹配。')
+  // Sharing positions never bypasses validation of the command's own result.
+  await Promise.all([verify(data.base,r.base,r), verify(data.plan ?? data.base,r.plan,r)])
+  if (!data.plan && !(['initial','metrics','with_recovery'] as const).every(k => sameMetrics(r.base[k],r.plan[k])))
+    throw Error('复用轨迹与指令方案汇总不匹配。')
+  if (r.saved !== r.base.metrics.wait-r.plan.metrics.wait ||
+      r.target_saved !== r.base.target_wait-r.plan.target_wait ||
+      r.after_saved !== r.base.with_recovery.wait-r.plan.with_recovery.wait)
+    throw Error('方案差值与轨迹不匹配。')
   const base = scene(data.base, r.base, r)
   return { base, plan: data.plan ? scene(data.plan, r.plan, r) : base }
 }
