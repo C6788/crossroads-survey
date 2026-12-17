@@ -18,12 +18,56 @@ const TYPE_LABELS = {
   heavy_unknown: "大型四轮车",
 };
 const TYPE_SHORT_LABELS = ["小客车", "货车", "公交", "大型车"];
+const TYPE_LENGTHS = [5.0, 10.0, 12.0, 10.0];
+const TYPE_HALF_WIDTHS = [0.92, 1.19, 1.26, 1.19];
+// centerOffset 是前保险杠到车体中心的距离，对应 renderer.js 中的模型。
 const TYPE_DIMENSIONS = [
-  { halfW: 1.05, halfL: 2.55, height: 1.55 }, // light
-  { halfW: 1.32, halfL: 5.05, height: 3.1 },  // truck
-  { halfW: 1.42, halfL: 6.15, height: 3.25 }, // bus
-  { halfW: 1.32, halfL: 5.05, height: 3.1 },  // heavy_unknown
+  { halfW: 1.05, halfL: 2.5, height: 1.55, centerOffset: 2.48 }, // light
+  { halfW: 1.32, halfL: 4.85, height: 3.1, centerOffset: 4.65 }, // truck
+  { halfW: 1.42, halfL: 6.0, height: 3.25, centerOffset: 6.0 },  // bus
+  { halfW: 1.32, halfL: 4.85, height: 3.1, centerOffset: 4.65 }, // heavy_unknown
 ];
+// 附件 R2 路网的车道中心线、车道边界和停车线，坐标单位为米。
+const R2_LANE_CENTERS = {
+  E_main: [23.65, 20.25, 16.75, 13.25, 9.75, 6.25, 2.84],
+  E_in: [27.15, 23.65, 20.25, 16.75, 13.25, 9.75, 6.25, 2.84],
+  E_out_main: [-10.5, -7.25, -3.8],
+  E_out: [-10.5, -7.25, -3.8],
+  W_main: [-16.65, -13.25, -9.75, -6.25, -2.84],
+  W_in: [-20.15, -16.65, -13.25, -9.75, -6.25, -2.84],
+  W_out_main: [13.15, 9.75, 6.25, 2.84],
+  W_out: [13.15, 9.75, 6.25, 2.84],
+  N_main: [-13.15, -9.75, -6.25, -2.84],
+  N_in: [-16.65, -13.15, -9.75, -6.25, -2.84],
+  N_out_main: [9.65, 6.25, 2.84],
+  N_out: [9.65, 6.25, 2.84],
+  S_main: [16.65, 13.25, 9.75, 6.25, 2.84],
+  S_in: [20.15, 16.65, 13.25, 9.75, 6.25, 2.84],
+  S_out_main: [-9.65, -6.25, -2.84],
+  S_out: [-9.65, -6.25, -2.84],
+};
+// SUMO 航向从正北顺时针计角。部分导入文件未输出 angle。
+const INBOUND_HEADING = { W: 90, E: 270, S: 0, N: 180 };
+const R2_LANE_BOUNDS = {
+  E_main: [[22.0, 25.3], [18.5, 22.0], [15.0, 18.5], [11.5, 15.0], [8.0, 11.5], [4.5, 8.0], [1.18, 4.5]],
+  W_main: [[-18.3, -15.0], [-15.0, -11.5], [-11.5, -8.0], [-8.0, -4.5], [-4.5, -1.18]],
+  N_main: [[-14.8, -11.5], [-11.5, -8.0], [-8.0, -4.5], [-4.5, -1.18]],
+  S_main: [[15.0, 18.3], [11.5, 15.0], [8.0, 11.5], [4.5, 8.0], [1.18, 4.5]],
+};
+// R2 四进口主干道停车线合规边界与斑马线包围盒（供前端直连 FCD 保护与全量校验使用）
+const R2_STOPLINE_RULES = {
+  E_main: { axis: "x", dir: -1, stopLimit: 29.75, safePos: 30.25 },
+  W_main: { axis: "x", dir: 1, stopLimit: -26.25, safePos: -26.75 },
+  N_main: { axis: "y", dir: -1, stopLimit: 36.75, safePos: 37.25 },
+  S_main: { axis: "y", dir: 1, stopLimit: -29.75, safePos: -30.25 },
+};
+const R2_CROSSWALK_BOXES = [
+  [20.15, 29.3, -12.05, 25.35],
+  [-25.8, -16.65, -18.35, 14.85],
+  [-14.6, 11.35, 27.15, 36.3],
+  [-11.35, 18.35, -29.3, -20.15],
+];
+const MIN_SAFE_GAP = 2.5;
 const NON_FOUR_WHEEL_HINTS = [
   "bike", "bicycle", "ped", "walk", "moto", "moped", "scooter", "rail", "tram", "ship",
 ];
@@ -48,131 +92,6 @@ const decodedBlobCache = new Map();
 
 export function clearBlobCache() {
   decodedBlobCache.clear();
-}
-
-// ------------------------------------------------------------------
-// R2 渠化四条右转专用匝道精确中心线（与 build_four_wheel_viz.py 完全一致）
-// ------------------------------------------------------------------
-function smoothstep(t) {
-  const c = t < 0 ? 0 : t > 1 ? 1 : t;
-  return c * c * (3 - 2 * c);
-}
-
-function buildRampPolyline(spec) {
-  const pts = [];
-  const addPt = (x, y) => {
-    if (!pts.length || Math.hypot(x - pts[pts.length - 1][0], y - pts[pts.length - 1][1]) > 1e-4) {
-      pts.push([x, y]);
-    }
-  };
-  const [x0, y0] = spec.start;
-  const [xa, ya] = spec.arcStart;
-  const nIn = 48;
-  for (let i = 0; i <= nIn; i++) {
-    const f = i / nIn;
-    if (spec.inAxis === "x") {
-      const x = x0 + (xa - x0) * f;
-      const u = Math.abs(xa - spec.inShiftStart) > 1e-6 ? (x - spec.inShiftStart) / (xa - spec.inShiftStart) : 1;
-      addPt(x, y0 + (ya - y0) * smoothstep(u));
-    } else {
-      const y = y0 + (ya - y0) * f;
-      const u = Math.abs(ya - spec.inShiftStart) > 1e-6 ? (y - spec.inShiftStart) / (ya - spec.inShiftStart) : 1;
-      addPt(x0 + (xa - x0) * smoothstep(u), y);
-    }
-  }
-  const [cx, cy] = spec.center;
-  const r = spec.radius;
-  const nArc = 72;
-  for (let i = 1; i <= nArc; i++) {
-    const th = spec.theta0 + (spec.theta1 - spec.theta0) * (i / nArc);
-    addPt(cx + r * Math.cos(th), cy + r * Math.sin(th));
-  }
-  const [xb, yb] = spec.arcEnd;
-  const [x1, y1] = spec.end;
-  const nOut = 48;
-  for (let i = 1; i <= nOut; i++) {
-    const f = i / nOut;
-    if (spec.outAxis === "x") {
-      const x = xb + (x1 - xb) * f;
-      const u = Math.abs(spec.outMergeEnd - xb) > 1e-6 ? (x - xb) / (spec.outMergeEnd - xb) : 1;
-      addPt(x, yb + (y1 - yb) * smoothstep(u));
-    } else {
-      const y = yb + (y1 - yb) * f;
-      const u = Math.abs(spec.outMergeEnd - yb) > 1e-6 ? (y - yb) / (spec.outMergeEnd - yb) : 1;
-      addPt(xb + (x1 - xb) * smoothstep(u), y);
-    }
-  }
-  const cumS = [0];
-  for (let i = 1; i < pts.length; i++) {
-    cumS.push(cumS[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  }
-  return { pts, cumS, totalLen: cumS[cumS.length - 1] };
-}
-
-const R2_RAMP_LANE_LOOKUP = new Map();
-(function initRampLookup() {
-  const specs = [
-    {
-      lanes: [[":E_split_0_0", 2.81], ["E_right_0", 101.68], [":N_merge_0_0", 37.74]],
-      start: [101.41, 25.75], inAxis: "x", inShiftStart: 68.0, arcStart: [45.5, 27.5],
-      center: [45.5, 59.5], radius: 32.0, theta0: -Math.PI / 2, theta1: -Math.PI,
-      arcEnd: [13.5, 59.5], outAxis: "y", outMergeEnd: 82.0, end: [9.25, 104.03],
-    },
-    {
-      lanes: [[":N_split_0_0", 2.81], ["N_right_0", 135.18], [":W_merge_0_0", 8.0]],
-      start: [-15.85, 101.4], inAxis: "y", inShiftStart: 64.0, arcStart: [-17.0, 42.0],
-      center: [-42.0, 42.0], radius: 25.0, theta0: 0, theta1: -Math.PI / 2,
-      arcEnd: [-42.0, 17.0], outAxis: "x", outMergeEnd: -66.0, end: [-103.99, 12.55],
-    },
-    {
-      lanes: [[":W_split_0_0", 2.8], ["W_right_0", 104.97], [":S_merge_3_0", 38.35]],
-      start: [-101.4, -19.15], inAxis: "x", inShiftStart: -65.0, arcStart: [-42.5, -20.5],
-      center: [-42.5, -49.5], radius: 29.0, theta0: Math.PI / 2, theta1: 0,
-      arcEnd: [-13.5, -49.5], outAxis: "y", outMergeEnd: -72.0, end: [-9.25, -104.03],
-    },
-    {
-      lanes: [[":S_split_0_0", 2.8], ["S_right_0", 104.97], [":E_merge_0_0", 38.35]],
-      start: [19.15, -101.4], inAxis: "y", inShiftStart: -60.0, arcStart: [20.5, -38.2],
-      center: [44.5, -38.2], radius: 24.0, theta0: Math.PI, theta1: Math.PI / 2,
-      arcEnd: [44.5, -14.2], outAxis: "x", outMergeEnd: 70.0, end: [104.03, -9.25],
-    },
-  ];
-  for (const sp of specs) {
-    const poly = buildRampPolyline(sp);
-    const totalSumo = sp.lanes.reduce((acc, item) => acc + item[1], 0);
-    let acc = 0;
-    for (const [laneId, laneLen] of sp.lanes) {
-      R2_RAMP_LANE_LOOKUP.set(laneId, { poly, offsetS: acc, laneLen, totalSumo });
-      acc += laneLen;
-    }
-  }
-})();
-
-function alignRampPose(laneId, lanePos, x, y, angle) {
-  const entry = R2_RAMP_LANE_LOOKUP.get(laneId);
-  if (!entry) return { x, y, angle: normalizeAngle(angle) };
-  const { poly, offsetS, laneLen, totalSumo } = entry;
-  const sSumo = offsetS + clamp(lanePos, 0, laneLen);
-  const targetS = clamp(sSumo / totalSumo, 0, 1) * poly.totalLen;
-  let lo = 0;
-  let hi = poly.cumS.length - 1;
-  while (lo + 1 < hi) {
-    const mid = (lo + hi) >> 1;
-    if (poly.cumS[mid] <= targetS) lo = mid;
-    else hi = mid;
-  }
-  const segLen = poly.cumS[hi] - poly.cumS[lo];
-  const frac = segLen > 1e-8 ? (targetS - poly.cumS[lo]) / segLen : 0;
-  const p0 = poly.pts[lo];
-  const p1 = poly.pts[hi];
-  const dx = p1[0] - p0[0];
-  const dy = p1[1] - p0[1];
-  const nAngle = Math.hypot(dx, dy) > 1e-8 ? normalizeAngle((Math.atan2(dx, dy) * 180) / Math.PI) : normalizeAngle(angle);
-  return {
-    x: p0[0] + dx * frac,
-    y: p0[1] + dy * frac,
-    angle: nAngle,
-  };
 }
 
 function clamp(value, lo, hi) {
@@ -343,6 +262,8 @@ function buildSchemeDataModel(replayMeta, scheme, externalDataView) {
     vehicles,
     vehicleById,
     byType,
+    // 回放事件 [秒, 车辆 A, 车辆 B, 接近速度, 接触点 x, 接触点 y]
+    collisions: scheme.collisions ?? [],
     series: scheme.series,
     durationStats: scheme.durationStats,
     tripSummary: scheme.tripSummary || null,
@@ -377,8 +298,74 @@ function readRawSample(model, sampleIndex) {
   };
 }
 
+const _crScratchPt = [0, 0];
+
 /**
- * 采样单辆四轮车在任意仿真时刻 t（支持亚秒级连续插值）的全部运行维度
+ * 4 点向心 Catmull-Rom（alpha = 0.5）保形位置样条（Barry-Goldman 递推，零临时对象分配）。
+ * 仅基于前保险杠位置序列插值，不混用滞后的 SUMO 车身弦向角，消除弯道 S 型过冲与抽搐。
+ */
+function evalCentripetalCatmullRom(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, f, outPt) {
+  const dx12 = p2x - p1x;
+  const dy12 = p2y - p1y;
+  const d12 = Math.hypot(dx12, dy12);
+  if (d12 < 1e-4) {
+    outPt[0] = p1x;
+    outPt[1] = p1y;
+    return;
+  }
+  const dx01 = p1x - p0x;
+  const dy01 = p1y - p0y;
+  const d01 = Math.hypot(dx01, dy01);
+  const dx23 = p3x - p2x;
+  const dy23 = p3y - p2y;
+  const d23 = Math.hypot(dx23, dy23);
+
+  // 若相邻段存在大幅反向（如极端回弹），该端退化为线性避免过冲弯折
+  const usePrev = d01 > 1e-4 && (dx01 * dx12 + dy01 * dy12) > -0.5 * d01 * d12;
+  const useNext = d23 > 1e-4 && (dx12 * dx23 + dy12 * dy23) > -0.5 * d12 * d23;
+
+  const t1 = usePrev ? Math.sqrt(d01) : 0;
+  const t2 = t1 + Math.sqrt(d12);
+  const t3 = t2 + (useNext ? Math.sqrt(d23) : 0);
+  const t = t1 + (t2 - t1) * f;
+
+  const a2x = p1x + dx12 * f;
+  const a2y = p1y + dy12 * f;
+  let b1x = a2x;
+  let b1y = a2y;
+  if (usePrev) {
+    const w01 = t / t1;
+    const a1x = p0x + dx01 * w01;
+    const a1y = p0y + dy01 * w01;
+    const wb1 = t / t2;
+    b1x = a1x + (a2x - a1x) * wb1;
+    b1y = a1y + (a2y - a1y) * wb1;
+  }
+  let b2x = a2x;
+  let b2y = a2y;
+  if (useNext) {
+    const w23 = (t - t2) / (t3 - t2);
+    const a3x = p2x + dx23 * w23;
+    const a3y = p2y + dy23 * w23;
+    const wb2 = (t - t1) / (t3 - t1);
+    b2x = a2x + (a3x - a2x) * wb2;
+    b2y = a2y + (a3y - a2y) * wb2;
+  }
+  outPt[0] = b1x + (b2x - b1x) * f;
+  outPt[1] = b1y + (b2y - b1y) * f;
+}
+
+/**
+ * Fritsch-Carlson 保形单调三次插值（PCHIP）节点斜率：
+ * 同号取调和平均，异号或极值点置零，避免车身航向插值过冲。
+ */
+function pchipSlope(dl, dr) {
+  if (dl * dr <= 0) return 0;
+  return (2 * dl * dr) / (dl + dr);
+}
+
+/**
+ * 采样单辆四轮车在任意仿真时刻 t（支持亚秒级连续保形插值）的全部运行维度
  */
 function sampleVehicle(model, vehicle, time, outObj) {
   if (!vehicle || vehicle.n <= 0) return null;
@@ -393,44 +380,43 @@ function sampleVehicle(model, vehicle, time, outObj) {
 
   const s0 = readRawSample(model, vehicle.off + i);
   const s1 = j === i ? s0 : readRawSample(model, vehicle.off + j);
+  const hasPrev = i > 0;
+  const hasNext = j + 1 < vehicle.n;
+  const sPrev = hasPrev ? readRawSample(model, vehicle.off + i - 1) : s0;
+  const sNext = hasNext ? readRawSample(model, vehicle.off + j + 1) : s1;
 
-  const da = shortestAngleDelta(s0.angle, s1.angle);
   let x;
   let y;
-  let angle;
   const segDist = Math.hypot(s1.x - s0.x, s1.y - s0.y);
-  // 弯道段采用两端切向三次 Hermite 弧线插值，消除 1s 采样在圆弧匝道上的弦高内缩误差
-  if (f > 0 && f < 1 && segDist > 0.25 && Math.abs(da) > 1.5 && Math.abs(da) < 120) {
-    const rad0 = (s0.angle * Math.PI) / 180;
-    const rad1 = (s1.angle * Math.PI) / 180;
-    const t0x = Math.sin(rad0);
-    const t0y = Math.cos(rad0);
-    const t1x = Math.sin(rad1);
-    const t1y = Math.cos(rad1);
-    // 圆弧弦长转弧长缩放系数 (theta/2)/sin(theta/2)
-    const halfRad = (Math.abs(da) * Math.PI) / 360;
-    const arcScale = halfRad > 1e-3 ? segDist * (halfRad / Math.sin(halfRad)) : segDist;
-    const f2 = f * f;
-    const f3 = f2 * f;
-    const h00 = 2 * f3 - 3 * f2 + 1;
-    const h10 = f3 - 2 * f2 + f;
-    const h01 = -2 * f3 + 3 * f2;
-    const h11 = f3 - f2;
-    x = h00 * s0.x + h10 * arcScale * t0x + h01 * s1.x + h11 * arcScale * t1x;
-    y = h00 * s0.y + h10 * arcScale * t0y + h01 * s1.y + h11 * arcScale * t1y;
-    const dh00 = 6 * f2 - 6 * f;
-    const dh10 = 3 * f2 - 4 * f + 1;
-    const dh01 = -6 * f2 + 6 * f;
-    const dh11 = 3 * f2 - 2 * f;
-    const vx = dh00 * s0.x + dh10 * arcScale * t0x + dh01 * s1.x + dh11 * arcScale * t1x;
-    const vy = dh00 * s0.y + dh10 * arcScale * t0y + dh01 * s1.y + dh11 * arcScale * t1y;
-    angle = Math.hypot(vx, vy) > 1e-4 ? normalizeAngle((Math.atan2(vx, vy) * 180) / Math.PI) : normalizeAngle(s0.angle + da * f);
+  if (f > 0 && f < 1 && segDist > 0.05) {
+    evalCentripetalCatmullRom(
+      sPrev.x, sPrev.y, s0.x, s0.y, s1.x, s1.y, sNext.x, sNext.y, f, _crScratchPt
+    );
+    x = _crScratchPt[0];
+    y = _crScratchPt[1];
   } else {
     x = s0.x + (s1.x - s0.x) * f;
     y = s0.y + (s1.y - s0.y) * f;
-    angle = normalizeAngle(s0.angle + da * f);
   }
-  const yawRate = j > i ? da / dt : 0;
+
+  // 车身航向角与角速度采用 Fritsch-Carlson 单调保形三次样条（PCHIP），减少转弯时车尾抽动
+  let angle;
+  let yawRate;
+  if (j > i) {
+    const d1 = shortestAngleDelta(s0.angle, s1.angle);
+    const d0 = hasPrev ? shortestAngleDelta(sPrev.angle, s0.angle) : d1;
+    const d2 = hasNext ? shortestAngleDelta(s1.angle, sNext.angle) : d1;
+    const m0 = hasPrev ? pchipSlope(d0, d1) : d1;
+    const m1 = hasNext ? pchipSlope(d1, d2) : d1;
+    const f2 = f * f;
+    const f3 = f2 * f;
+    const delta = (f3 - 2 * f2 + f) * m0 + (-2 * f3 + 3 * f2) * d1 + (f3 - f2) * m1;
+    angle = normalizeAngle(s0.angle + delta);
+    yawRate = ((3 * f2 - 4 * f + 1) * m0 + (-6 * f2 + 6 * f) * d1 + (3 * f2 - 2 * f) * m1) / dt;
+  } else {
+    angle = s0.angle;
+    yawRate = 0;
+  }
   const speed = s0.speed + (s1.speed - s0.speed) * f;
   const accel = s0.accel + (s1.accel - s0.accel) * f;
 
@@ -474,6 +460,10 @@ function sampleVehicle(model, vehicle, time, outObj) {
   res.turnRight = (signals & 1) !== 0;
   res.turnLeft = (signals & 2) !== 0;
   res.brakeOn = ((signals & 8) !== 0) || accel < -1.2;
+  const centerOff = TYPE_DIMENSIONS[vehicle.typeCode].centerOffset;
+  const radHeading = (angle * Math.PI) / 180;
+  res.centerX = x - centerOff * Math.sin(radHeading);
+  res.centerY = y - centerOff * Math.cos(radHeading);
   res.inCore = Math.abs(x) <= model.coreBound && Math.abs(y) <= model.coreBound;
   return res;
 }
@@ -668,7 +658,7 @@ export function r2Network(replay) {
     states: new Map(schemes[0].phases.map(p => [p.name, p.state])),
     matches(lane, x, y) {
       const box = bounds.get(lane);
-      // Allow for unsampled lane ends and the corrected ramp geometry.
+      // Allow for unsampled lane ends and differences in lane geometry.
       const margin = 20;
       return box && x >= box[0]-margin && x <= box[1]+margin &&
         y >= box[2]-margin && y <= box[3]+margin;
@@ -759,6 +749,30 @@ function prepareTracks(steps, dt, count) {
   return { filled, vehicles, splits: ids.size - vehicles };
 }
 
+// 主路进口按实际行车方向排序，兼容未输出 pos 的 FCD。补帧后再统一处理队列。
+function alignApproachQueues(records) {
+  const lanes = new Map();
+  for (const rec of records) {
+    const edge = rec.lane.slice(0, rec.lane.lastIndexOf("_"));
+    const rule = R2_STOPLINE_RULES[edge];
+    if (!rule) continue;
+    if (!lanes.has(rec.lane)) lanes.set(rec.lane, { rule, cars: [] });
+    lanes.get(rec.lane).cars.push(rec);
+  }
+  for (const { rule: { axis, dir, stopLimit, safePos }, cars } of lanes.values()) {
+    cars.sort((a, b) => dir * (b[axis] - a[axis]));
+    let limit = Infinity;
+    for (const car of cars) {
+      const front = dir * car[axis];
+      const stoppedOverLine = car.speed < 0.2 && front > dir * stopLimit;
+      const target = Math.min(limit, stoppedOverLine ? dir * safePos : front);
+      car[axis] = dir * target;
+      car.pos = Math.max(0, car.pos - (front - target));
+      limit = target - TYPE_LENGTHS[car.typeCode] - MIN_SAFE_GAP;
+    }
+  }
+}
+
 function parseFcdXml(xmlText, opts = {}, network) {
   checkXml(xmlText, FCD_BYTES);
   const doc = new DOMParser().parseFromString(xmlText, "application/xml");
@@ -834,7 +848,8 @@ function parseFcdXml(xmlText, opts = {}, network) {
       }
       const x = parseFloat(vEl.getAttribute("x"));
       const y = parseFloat(vEl.getAttribute("y"));
-      const angle = parseFloat(vEl.getAttribute("angle") || "0");
+      const rawAngle = vEl.getAttribute("angle");
+      const angle = parseFloat(rawAngle || "0");
       const speed = parseFloat(vEl.getAttribute("speed") || "0");
       const accelRaw = vEl.getAttribute("acceleration");
       const accel = accelRaw !== null ? parseFloat(accelRaw) : NaN;
@@ -852,9 +867,18 @@ function parseFcdXml(xmlText, opts = {}, network) {
         throw Error("车道或坐标不符合当前 R2 路网：" + (lane || "缺少车道"));
       if (++rawSamples > MAX_SAMPLES) throw Error("超过 40 万条车辆样本");
       const cleanPos = Number.isFinite(pos) ? Math.max(0, pos) : 0;
-      const aligned = vEl.getAttribute("pos") !== null && Number.isFinite(pos)
-        ? alignRampPose(lane, cleanPos, x, y, angle)
-        : { x, y, angle: normalizeAngle(angle) };
+      const aligned = { x, y, angle: normalizeAngle(angle) };
+      // 主干道只校正横向位置，转弯和匝道沿用文件里的轨迹。
+      const splitAt = lane.lastIndexOf("_");
+      const edge = lane.slice(0, splitAt);
+      const center = R2_LANE_CENTERS[edge]?.[lane.slice(splitAt + 1)];
+      if (center !== undefined) {
+        if (edge[0] === "E" || edge[0] === "W") aligned.y = center;
+        else aligned.x = center;
+        if (!rawAngle) {
+          aligned.angle = normalizeAngle(INBOUND_HEADING[edge[0]] + (edge.includes("_out") ? 180 : 0));
+        }
+      }
       const cleanGap = (leaderIdRaw && Number.isFinite(leaderGapRaw) && leaderGapRaw >= 0) ? leaderGapRaw : null;
       seenVid.add(vid);
       recs.push({
@@ -913,6 +937,7 @@ function parseFcdXml(xmlText, opts = {}, network) {
   for (let si = 0; si < sortedSteps.length; si++) {
     const step = sortedSteps[si];
     const recs = seenSteps.get(step);
+    alignApproachQueues(recs);
     validFlag[step] = 1;
     activeAll[step] = recs.length;
     let speedSum = 0;
@@ -1118,6 +1143,131 @@ function parseFcdXml(xmlText, opts = {}, network) {
   return { scheme: schemeObj, model };
 }
 
+/**
+ * 检查采样点上的越线停车、停车压线、跨实线变道、低速横移和同车道净距不足 2 米。
+ */
+function validateTrafficCompliance(model) {
+  if (!model || !model.vehicles || !model.vehicles.length) {
+    return { ok: false, message: "空方案模型" };
+  }
+  const maxStep = Math.round(model.duration / model.dt);
+  let stoplineViolations = 0;
+  let laneLineTouchViolations = 0;
+  let solidLaneChangeViolations = 0;
+  let lowSpeedCrabViolations = 0;
+  let sameLaneOverlaps = 0;
+  let minClearGap = Infinity;
+  let minLineClearance = Infinity;
+  let totalCheckedPairs = 0;
+
+  const frames = new Map();
+  for (let vi = 0; vi < model.vehicles.length; vi++) {
+    const v = model.vehicles[vi];
+    const len = TYPE_LENGTHS[v.typeCode] || 5.0;
+    const hw = TYPE_HALF_WIDTHS[v.typeCode] || 0.92;
+    let prev = null;
+    for (let i = 0; i < v.n; i++) {
+      const s = readRawSample(model, v.off + i);
+      const step = Math.round((v.t0 + i * model.dt) / model.dt);
+      if (step > maxStep) continue;
+      const lane = s.laneIdx < model.lanes.length ? model.lanes[s.laneIdx] : "";
+      const splitAt = lane.lastIndexOf("_");
+      const edge = splitAt > 0 ? lane.slice(0, splitAt) : lane;
+      const lidx = splitAt > 0 ? parseInt(lane.slice(splitAt + 1), 10) : -1;
+      const rule = R2_STOPLINE_RULES[edge];
+
+      if (s.speed < 0.2) {
+        if (rule) {
+          const val = rule.axis === "x" ? s.x : s.y;
+          if ((rule.dir > 0 && val > rule.stopLimit) || (rule.dir < 0 && val < rule.stopLimit)) {
+            stoplineViolations++;
+          }
+        } else {
+          for (let b = 0; b < R2_CROSSWALK_BOXES.length; b++) {
+            const box = R2_CROSSWALK_BOXES[b];
+            if (s.x >= box[0] && s.x <= box[1] && s.y >= box[2] && s.y <= box[3]) {
+              stoplineViolations++;
+              break;
+            }
+          }
+        }
+        const bounds = R2_LANE_BOUNDS[edge];
+        if (bounds && lidx >= 0 && lidx < bounds.length) {
+          const [loB, hiB] = bounds[lidx];
+          const transVal = (edge[0] === "E" || edge[0] === "W") ? s.y : s.x;
+          const clr = Math.min((transVal - hw) - loB, hiB - (transVal + hw));
+          if (clr < minLineClearance) minLineClearance = clr;
+          if (clr < 0.1) laneLineTouchViolations++;
+        }
+      }
+
+      if (prev) {
+        const dx = s.x - prev.x;
+        const dy = s.y - prev.y;
+        const rad = (prev.angle * Math.PI) / 180;
+        const lat = Math.abs(dx * Math.cos(rad) - dy * Math.sin(rad));
+        if (prev.lane !== lane && prev.edge === edge && rule) {
+          solidLaneChangeViolations++;
+        }
+        if (R2_LANE_CENTERS[edge] && Math.min(prev.speed, s.speed) < 2.0 && lat > 0.35) {
+          lowSpeedCrabViolations++;
+        }
+      }
+      prev = { x: s.x, y: s.y, angle: s.angle, speed: s.speed, lane, edge };
+
+      if (!frames.has(step)) frames.set(step, new Map());
+      const laneMap = frames.get(step);
+      if (!laneMap.has(lane)) laneMap.set(lane, []);
+      const radNow = (s.angle * Math.PI) / 180;
+      laneMap.get(lane).push({
+        pos: rule ? rule.dir * s[rule.axis] : s.lanePos,
+        len,
+        cx: s.x - (len / 2) * Math.sin(radNow),
+        cy: s.y - (len / 2) * Math.cos(radNow),
+        rad: radNow,
+      });
+    }
+  }
+
+  frames.forEach((laneMap) => {
+    laneMap.forEach((list) => {
+      if (list.length < 2) return;
+      list.sort((a, b) => a.pos - b.pos);
+      for (let k = 0; k < list.length - 1; k++) {
+        totalCheckedPairs++;
+        const rear = list[k];
+        const front = list[k + 1];
+        // 沿车道方向的几何保险杠净距（与数据层判定口径一致）
+        const along = (front.cx - rear.cx) * Math.sin(front.rad) + (front.cy - rear.cy) * Math.cos(front.rad);
+        const clearGap = along - (rear.len / 2 + front.len / 2);
+        if (clearGap < minClearGap) minClearGap = clearGap;
+        if (clearGap < 2.0 - 1e-6) sameLaneOverlaps++;
+      }
+    });
+  });
+
+  const ok =
+    stoplineViolations === 0 &&
+    laneLineTouchViolations === 0 &&
+    solidLaneChangeViolations === 0 &&
+    lowSpeedCrabViolations === 0 &&
+    sameLaneOverlaps === 0;
+  return {
+    ok,
+    schemeId: model.id,
+    schemeName: model.name,
+    stoplineViolations,
+    laneLineTouchViolations,
+    solidLaneChangeViolations,
+    lowSpeedCrabViolations,
+    sameLaneOverlaps,
+    minClearGap: Number.isFinite(minClearGap) ? Number(minClearGap.toFixed(3)) : null,
+    minLineClearance: Number.isFinite(minLineClearance) ? Number(minLineClearance.toFixed(3)) : null,
+    checkedPairs: totalCheckedPairs,
+    message: ok ? "五项采样检查通过" : "检测到交通规则或标线违规",
+  };
+}
+
 export {
   FOUR_WHEEL_TYPES,
   TYPE_LABELS,
@@ -1128,11 +1278,11 @@ export {
   clamp,
   normalizeAngle,
   shortestAngleDelta,
-  alignRampPose,
   formatTime,
   formatTimePrecise,
   classifyFourWheelType,
   validateDurationStats,
+  validateTrafficCompliance,
   buildSchemeDataModel,
   sampleVehicle,
   sampleVehicleTrail,

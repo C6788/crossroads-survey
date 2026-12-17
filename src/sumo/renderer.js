@@ -5,7 +5,7 @@ import * as Parser from './parser.js'
  * SUMO 四轮车辆独立渲染模块（Renderer）
  * ------------------------------------------------------------------
  * 职责：
- * 1. 基于 Three.js r155 构建公常路 × 光侨路 R2 渠化三维场景（道路、标线、环境、绿化、公交站、慢行带、4向信号灯门架）
+ * 1. 基于 Three.js 构建公常路 × 光侨路 R2 渠化三维场景（道路、标线、环境、绿化、公交站、慢行带、4向信号灯门架）
  * 2. 基于 InstancedMesh 高性能渲染四轮车型（小客车/货车/公交/大型车），并渲染全路网动态尾迹与单车高清轨迹
  * 3. 提供精确的地面/立体车辆拾取（悬停与点击锁定）与高亮瞄准环
  * 4. 内置高 DPI Canvas 2D 多维度实时曲线渲染器（全路网 4 维 + 单车追踪 4 维 + 周期刻度 + 悬停拾取）
@@ -36,40 +36,50 @@ const VEHICLE_PALETTES = {
   3: [0xb6aaa4, 0x8e9294, 0x847b73, 0xa59589],
 };
 
+// SUMO 坐标位于前保险杠，车身沿局部 -z 方向延伸。
 const VEHICLE_SPECS = {
-  0: [
-    { role: "shadow", w: 2.25, d: 4.95, y: 0.012, z: 0, plane: true },
-    { role: "dark", w: 1.76, h: 0.23, d: 4.18, y: 0.2, z: 0 },
-    { role: "paint", w: 1.84, h: 0.58, d: 4.55, y: 0.58, z: 0 },
-    { role: "glass", w: 1.62, h: 0.5, d: 2.25, y: 1.1, z: -0.15 },
-    { role: "paint", w: 1.5, h: 0.1, d: 1.85, y: 1.38, z: -0.22 },
+  0: [ // light: SUMO length = 5.0m (整体沿 -z 平移 2.48m -> z ∈ [-4.955, -0.005])
+    { role: "shadow", w: 2.25, d: 4.95, y: 0.012, z: -2.48, plane: true },
+    { role: "dark", w: 1.76, h: 0.23, d: 4.18, y: 0.2, z: -2.48 },
+    { role: "paint", w: 1.84, h: 0.58, d: 4.55, y: 0.58, z: -2.48 },
+    { role: "glass", w: 1.62, h: 0.5, d: 2.25, y: 1.1, z: -2.63 },
+    { role: "paint", w: 1.5, h: 0.1, d: 1.85, y: 1.38, z: -2.7 },
   ],
-  1: [
-    { role: "shadow", w: 2.72, d: 9.4, y: 0.012, z: -0.1, plane: true },
-    { role: "dark", w: 2.05, h: 0.33, d: 8.5, y: 0.42, z: -0.12 },
-    { role: "paint", w: 2.38, h: 2.48, d: 6.1, y: 1.81, z: -1.62 },
-    { role: "glass", w: 2.08, h: 0.62, d: 0.06, y: 1.96, z: 4.235 },
-    { role: "paint", w: 2.28, h: 2.05, d: 2.3, y: 1.41, z: 3.07 },
-    { role: "glass", w: 0.055, h: 0.6, d: 1.3, y: 2.0, z: 3.18, x: -1.16 },
-    { role: "glass", w: 0.055, h: 0.6, d: 1.3, y: 2.0, z: 3.18, x: 1.16 },
+  1: [ // truck: SUMO length = 10.0m (整体沿 -z 平移 4.65m -> z ∈ [-9.45, -0.05])
+    { role: "shadow", w: 2.72, d: 9.4, y: 0.012, z: -4.75, plane: true },
+    { role: "dark", w: 2.05, h: 0.33, d: 8.5, y: 0.42, z: -4.77 },
+    { role: "paint", w: 2.38, h: 2.48, d: 6.1, y: 1.81, z: -6.27 },
+    { role: "glass", w: 2.08, h: 0.62, d: 0.06, y: 1.96, z: -0.415 },
+    { role: "paint", w: 2.28, h: 2.05, d: 2.3, y: 1.41, z: -1.58 },
+    { role: "glass", w: 0.055, h: 0.6, d: 1.3, y: 2.0, z: -1.47, x: -1.16 },
+    { role: "glass", w: 0.055, h: 0.6, d: 1.3, y: 2.0, z: -1.47, x: 1.16 },
   ],
-  2: [
-    { role: "shadow", w: 2.95, d: 12.35, y: 0.012, z: 0, plane: true },
-    { role: "dark", w: 2.28, h: 0.23, d: 11.1, y: 0.33, z: -0.05 },
-    { role: "paint", w: 2.52, h: 2.6, d: 11.55, y: 1.66, z: -0.08 },
-    { role: "cream", w: 2.42, h: 0.17, d: 11.0, y: 3.05, z: -0.12 },
-    { role: "glass", w: 2.2, h: 1.04, d: 0.06, y: 2.25, z: 5.72 },
-    { role: "glass", w: 0.055, h: 0.78, d: 10.2, y: 2.27, z: -0.25, x: -1.265 },
-    { role: "glass", w: 0.055, h: 0.78, d: 10.2, y: 2.27, z: -0.25, x: 1.265 },
-    { role: "cream", w: 2.3, h: 0.88, d: 0.06, y: 2.28, z: -5.86 },
+  2: [ // bus: SUMO length = 12.0m (整体沿 -z 平移 6.00m -> z ∈ [-11.95, -0.05])
+    { role: "shadow", w: 2.95, d: 11.9, y: 0.012, z: -6.0, plane: true },
+    { role: "dark", w: 2.28, h: 0.23, d: 11.1, y: 0.33, z: -6.05 },
+    { role: "paint", w: 2.52, h: 2.6, d: 11.55, y: 1.66, z: -6.08 },
+    { role: "cream", w: 2.42, h: 0.17, d: 11.0, y: 3.05, z: -6.12 },
+    { role: "glass", w: 2.2, h: 1.04, d: 0.06, y: 2.25, z: -0.28 },
+    { role: "glass", w: 0.055, h: 0.78, d: 10.2, y: 2.27, z: -6.25, x: -1.265 },
+    { role: "glass", w: 0.055, h: 0.78, d: 10.2, y: 2.27, z: -6.25, x: 1.265 },
+    { role: "cream", w: 2.3, h: 0.88, d: 0.06, y: 2.28, z: -11.86 },
   ],
-  3: [
-    { role: "shadow", w: 2.72, d: 9.4, y: 0.012, z: -0.1, plane: true },
-    { role: "dark", w: 2.05, h: 0.33, d: 8.5, y: 0.42, z: -0.12 },
-    { role: "paint", w: 2.38, h: 2.48, d: 6.1, y: 1.81, z: -1.62 },
-    { role: "glass", w: 2.08, h: 0.62, d: 0.06, y: 1.96, z: 4.235 },
-    { role: "paint", w: 2.28, h: 2.05, d: 2.3, y: 1.41, z: 3.07 },
+  3: [ // heavy_unknown: SUMO length = 10.0m (与 truck 对齐 -> z ∈ [-9.45, -0.05])
+    { role: "shadow", w: 2.72, d: 9.4, y: 0.012, z: -4.75, plane: true },
+    { role: "dark", w: 2.05, h: 0.33, d: 8.5, y: 0.42, z: -4.77 },
+    { role: "paint", w: 2.38, h: 2.48, d: 6.1, y: 1.81, z: -6.27 },
+    { role: "glass", w: 2.08, h: 0.62, d: 0.06, y: 1.96, z: -0.415 },
+    { role: "paint", w: 2.28, h: 2.05, d: 2.3, y: 1.41, z: -1.58 },
   ],
+};
+
+// 车身姿态参数：单位横向加速度对应的侧倾角、最大侧倾角（度），以及制动/加速俯仰参数。
+// 大型车（货车/公交/大型车）质心高、轮距相对窄，侧倾与俯仰幅度显著大于小客车。
+const VEHICLE_ATTITUDE = {
+  0: { rollGain: 0.55, rollMax: 2.0, pitchGain: 0.3, pitchMax: 1.6 },
+  1: { rollGain: 2.0, rollMax: 5.5, pitchGain: 0.55, pitchMax: 2.4 },
+  2: { rollGain: 2.0, rollMax: 5.0, pitchGain: 0.55, pitchMax: 2.4 },
+  3: { rollGain: 2.0, rollMax: 5.5, pitchGain: 0.55, pitchMax: 2.4 },
 };
 
 const { clamp } = Parser
@@ -889,6 +899,19 @@ function createSceneRenderer(options) {
   lockRing.renderOrder = 6;
   trailGroup.add(lockRing);
 
+  // 碰撞冲击标记环（最多同时呈现 6 处碰撞接触点）
+  const impactGeo = new T.RingGeometry(0.55, 1.0, 28);
+  impactGeo.rotateX(-Math.PI / 2);
+  const impactRings = [];
+  for (let i = 0; i < 6; i++) {
+    const mat = new T.MeshBasicMaterial({ color: 0xff6b4a, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    const ring = new T.Mesh(impactGeo, mat);
+    ring.visible = false;
+    ring.renderOrder = 7;
+    trailGroup.add(ring);
+    impactRings.push(ring);
+  }
+
   // ----------------------------------------------------------------
   // 相机状态与控制
   // ----------------------------------------------------------------
@@ -919,6 +942,8 @@ function createSceneRenderer(options) {
     camera.position.setFromSphericalCoords(520, Math.PI / 2 - cam.tilt, cam.yaw).add(target);
     camera.up.set(-Math.sin(cam.yaw) * Math.sin(cam.tilt), Math.cos(cam.tilt), -Math.cos(cam.yaw) * Math.sin(cam.tilt));
     camera.lookAt(target);
+    // 切换视角后，车辆投影和鼠标拾取可能先于下一帧绘制。
+    camera.updateMatrixWorld();
     if (compassNeedle) compassNeedle.style.transform = "rotate(" + cam.yaw + "rad)";
   }
 
@@ -1034,6 +1059,7 @@ function createSceneRenderer(options) {
     for (let typeCode = 0; typeCode < Parser.FOUR_WHEEL_TYPES.length; typeCode++) {
       const list = model.byType[typeCode] || [];
       const meshes = [];
+      const flatFlags = [];
       for (const part of VEHICLE_SPECS[typeCode] || VEHICLE_SPECS[0]) {
         let geometry;
         if (part.plane) {
@@ -1060,8 +1086,9 @@ function createSceneRenderer(options) {
         }
         layer.add(mesh);
         meshes.push(mesh);
+        flatFlags.push(!!part.plane); // 贴地影子不参与车身侧倾/俯仰
       }
-      buckets[typeCode] = { list, meshes };
+      buckets[typeCode] = { list, meshes, flatFlags };
     }
     return { model, layer, buckets };
   }
@@ -1083,6 +1110,135 @@ function createSceneRenderer(options) {
     focusGeo.setDrawRange(0, 0);
     hoverRing.visible = false;
     lockRing.visible = false;
+  }
+
+  const flatMat = new T.Matrix4();
+  const bodyMat = new T.Matrix4();
+  const pivotShiftMat = new T.Matrix4();
+
+  // 阴影随车头方向贴地旋转，车身绕底盘中心侧倾和俯仰。
+  function composeVehicleMatrix(sample, scale, jolt) {
+    const angRad = (sample.angle * Math.PI) / 180;
+    const yaw = Math.PI - angRad;
+    vehicleDummy.position.set(sample.x, 0.03, -sample.y);
+    vehicleDummy.scale.set(scale, scale, scale);
+    vehicleDummy.rotation.set(0, yaw, 0);
+    vehicleDummy.updateMatrix();
+    flatMat.copy(vehicleDummy.matrix);
+
+    const att = VEHICLE_ATTITUDE[sample.typeCode] || VEHICLE_ATTITUDE[0];
+    const latAcc = sample.speed * ((sample.yawRate * Math.PI) / 180);
+    let rollDeg = clamp(-att.rollGain * latAcc, -att.rollMax, att.rollMax);
+    let pitchDeg = clamp(-att.pitchGain * sample.accel, -att.pitchMax, att.pitchMax);
+    if (jolt) {
+      rollDeg = clamp(rollDeg + jolt.roll, -att.rollMax - 3, att.rollMax + 3);
+      pitchDeg = clamp(pitchDeg + jolt.pitch, -att.pitchMax - 2, att.pitchMax + 2);
+    }
+    const rollRad = (rollDeg * Math.PI) / 180;
+    const pitchRad = (pitchDeg * Math.PI) / 180;
+    const dim = Parser.TYPE_DIMENSIONS[sample.typeCode];
+    const centerOff = dim.centerOffset;
+    const cx = sample.x + (sample.centerX - sample.x) * scale;
+    const cy = sample.y + (sample.centerY - sample.y) * scale;
+    const yLift = (Math.abs(Math.sin(rollRad)) * dim.halfW * 0.45 + Math.abs(Math.sin(pitchRad)) * centerOff * 0.22) * scale;
+
+    vehicleDummy.position.set(cx, 0.03 + yLift, -cy);
+    vehicleDummy.rotation.set(pitchRad, yaw, rollRad, "YXZ");
+    vehicleDummy.updateMatrix();
+    pivotShiftMat.makeTranslation(0, 0, centerOff);
+    bodyMat.multiplyMatrices(vehicleDummy.matrix, pivotShiftMat);
+  }
+
+  /** 两车车身 OBB 净距（负值表示重叠）与分离法向（由 A 指向 B） */
+  function obbGap(ax, ay, arad, ahl, ahw, bx, by, brad, bhl, bhw) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const sinA = Math.sin(arad);
+    const cosA = Math.cos(arad);
+    const sinB = Math.sin(brad);
+    const cosB = Math.cos(brad);
+    let best = -Infinity;
+    let nx = 0;
+    let ny = 0;
+    for (let k = 0; k < 4; k++) {
+      const ux = k === 0 ? sinA : k === 1 ? cosA : k === 2 ? sinB : cosB;
+      const uy = k === 0 ? cosA : k === 1 ? -sinA : k === 2 ? cosB : -sinB;
+      const ra = ahl * Math.abs(sinA * ux + cosA * uy) + ahw * Math.abs(cosA * ux - sinA * uy);
+      const rb = bhl * Math.abs(sinB * ux + cosB * uy) + bhw * Math.abs(cosB * ux - sinB * uy);
+      const proj = dx * ux + dy * uy;
+      const gap = Math.abs(proj) - (ra + rb);
+      if (gap > best) {
+        best = gap;
+        const sg = proj >= 0 ? 1 : -1;
+        nx = ux * sg;
+        ny = uy * sg;
+      }
+    }
+    return { gap: best, nx, ny };
+  }
+
+  /**
+   * 分离插值时发生重叠的可见车体。仅调整这一帧的副本，不改动轨迹和统计。
+   */
+  function resolveSubSecondPenetration(samples) {
+    const touched = new Set();
+    const cell = 14;
+    for (let iter = 0; iter < 3; iter++) {
+      const grid = new Map();
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        const dim = Parser.TYPE_DIMENSIONS[s.typeCode] || Parser.TYPE_DIMENSIONS[0];
+        const rad = (s.angle * Math.PI) / 180;
+        s._hl = dim.halfL;
+        s._hw = dim.halfW;
+        s._rad = rad;
+        s._cx = s.x - dim.halfL * Math.sin(rad);
+        s._cy = s.y - dim.halfL * Math.cos(rad);
+        const key = Math.floor(s._cx / cell) + "|" + Math.floor(s._cy / cell);
+        let arr = grid.get(key);
+        if (!arr) {
+          arr = [];
+          grid.set(key, arr);
+        }
+        arr.push(s);
+      }
+      let changed = false;
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        const gx = Math.floor(s._cx / cell);
+        const gy = Math.floor(s._cy / cell);
+        for (let ox = -1; ox <= 1; ox++) {
+          for (let oy = -1; oy <= 1; oy++) {
+            const arr = grid.get((gx + ox) + "|" + (gy + oy));
+            if (!arr) continue;
+            for (let k = 0; k < arr.length; k++) {
+              const o = arr[k];
+              if (o.idx <= s.idx) continue;
+              const r = obbGap(s._cx, s._cy, s._rad, s._hl, s._hw, o._cx, o._cy, o._rad, o._hl, o._hw);
+              if (r.gap >= -1e-4) continue;
+              const d = (-r.gap + 1e-3) * 0.5;
+              s.x -= r.nx * d;
+              s.y -= r.ny * d;
+              o.x += r.nx * d;
+              o.y += r.ny * d;
+              s._cx -= r.nx * d;
+              s._cy -= r.ny * d;
+              o._cx += r.nx * d;
+              o._cy += r.ny * d;
+              changed = true;
+              touched.add(s);
+              touched.add(o);
+            }
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    for (const s of touched) {
+      const off = Parser.TYPE_DIMENSIONS[s.typeCode].centerOffset;
+      s.centerX = s.x - off * Math.sin(s._rad);
+      s.centerY = s.y - off * Math.cos(s._rad);
+    }
   }
 
   function speedColorRgb(speedMs) {
@@ -1117,13 +1273,29 @@ function createSceneRenderer(options) {
     let hoveredSample = null;
     let lockedSample = null;
 
+    // 碰撞冲击：事件发生后 1.4 s 内对涉事车辆施加衰减姿态抖动（物理碰撞反馈）
+    const joltById = new Map();
+    const collisions = model.collisions || [];
+    for (let c = 0; c < collisions.length; c++) {
+      const ev = collisions[c];
+      const dtEv = time - ev[0];
+      if (dtEv < -0.05 || dtEv > 1.4) continue;
+      const decay = Math.exp(-3.2 * Math.max(0, dtEv));
+      const osc = Math.sin(Math.max(0, dtEv) * 26);
+      for (let side = 1; side <= 2; side++) {
+        const cur = joltById.get(ev[side]) || { roll: 0, pitch: 0 };
+        cur.roll += -4.5 * decay * osc;
+        cur.pitch += 2.2 * decay * Math.abs(osc);
+        joltById.set(ev[side], cur);
+      }
+    }
+
     for (let tc = 0; tc < activeVisual.buckets.length; tc++) {
       const bucket = activeVisual.buckets[tc];
       if (!bucket) continue;
       for (let i = 0; i < bucket.list.length; i++) {
         const veh = bucket.list[i];
         const s = Parser.sampleVehicle(model, veh, time, scratchSample);
-        let matrix = ZERO_MATRIX;
 
         if (s) {
           activeAll++;
@@ -1142,13 +1314,7 @@ function createSceneRenderer(options) {
               : clamp(1 - (maxCoord - coreFadeStart) / (coreFadeEnd - coreFadeStart), 0, 1);
             if (scale > 0.02) {
               if (maxCoord <= coreFadeStart) activeCore++;
-              vehicleDummy.position.set(s.x, 0.03, -s.y);
-              vehicleDummy.rotation.set(0, Math.PI - (s.angle * Math.PI) / 180, 0);
-              vehicleDummy.scale.set(scale, scale, scale);
-              vehicleDummy.updateMatrix();
-              matrix = vehicleDummy.matrix;
-
-              const copy = Object.assign({}, s);
+              const copy = { ...s, scale };
               nextVisible.push(copy);
               if (veh.id === hoveredVehicleId) hoveredSample = copy;
               if (veh.id === lockedVehicleId) lockedSample = copy;
@@ -1179,19 +1345,46 @@ function createSceneRenderer(options) {
                   ambSegCount++;
                 }
               }
+              continue;
             }
           }
         }
-        for (let m = 0; m < bucket.meshes.length; m++) {
-          bucket.meshes[m].setMatrixAt(i, matrix);
-        }
-      }
-      for (let m = 0; m < bucket.meshes.length; m++) {
-        bucket.meshes[m].instanceMatrix.needsUpdate = true;
+        for (const mesh of bucket.meshes) mesh.setMatrixAt(i, ZERO_MATRIX);
       }
     }
 
+    // 在写入实例矩阵前处理帧间重叠，让车身、阴影、拾取和高亮共用同一位置。
+    resolveSubSecondPenetration(nextVisible);
     visibleSamples = nextVisible;
+    for (const s of visibleSamples) {
+      const { meshes, flatFlags } = activeVisual.buckets[s.typeCode];
+      const slot = model.vehicles[s.idx].slot;
+      composeVehicleMatrix(s, s.scale, joltById.get(s.id));
+      for (let m = 0; m < meshes.length; m++) {
+        meshes[m].setMatrixAt(slot, flatFlags[m] ? flatMat : bodyMat);
+      }
+    }
+    for (const bucket of activeVisual.buckets) {
+      for (const mesh of bucket.meshes) mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // 碰撞接触点冲击标记环（事件发生后 1.6 s 内扩散并淡出）
+    let ringIdx = 0;
+    if (vehiclesVisible) {
+      for (let c = 0; c < collisions.length && ringIdx < impactRings.length; c++) {
+        const ev = collisions[c];
+        const dtEv = time - ev[0];
+        if (dtEv < 0 || dtEv > 1.6) continue;
+        const ring = impactRings[ringIdx++];
+        const p = dtEv / 1.6;
+        const sc = 1.2 + p * 4.2;
+        ring.position.set(ev[4], 0.14, -ev[5]);
+        ring.scale.set(sc, 1, sc);
+        ring.material.opacity = 0.85 * (1 - p) * (1 - p);
+        ring.visible = true;
+      }
+    }
+    for (let i = ringIdx; i < impactRings.length; i++) impactRings[i].visible = false;
 
     // 更新全路网柔和动态尾迹
     ambientGeo.attributes.position.needsUpdate = true;
@@ -1203,7 +1396,7 @@ function createSceneRenderer(options) {
     if (lockedSample && vehiclesVisible) {
       const dim = Parser.TYPE_DIMENSIONS[lockedSample.typeCode] || Parser.TYPE_DIMENSIONS[0];
       const ringScale = Math.max(1, dim.halfL / 2.2) * pulse;
-      lockRing.position.set(lockedSample.x, 0.12, -lockedSample.y);
+      lockRing.position.set(lockedSample.centerX, 0.12, -lockedSample.centerY);
       lockRing.scale.set(ringScale, 1, ringScale);
       lockRing.visible = true;
     } else {
@@ -1213,7 +1406,7 @@ function createSceneRenderer(options) {
     if (hoveredSample && hoveredSample.id !== lockedVehicleId && vehiclesVisible) {
       const dim = Parser.TYPE_DIMENSIONS[hoveredSample.typeCode] || Parser.TYPE_DIMENSIONS[0];
       const ringScale = Math.max(1, dim.halfL / 2.2) * pulse;
-      hoverRing.position.set(hoveredSample.x, 0.11, -hoveredSample.y);
+      hoverRing.position.set(hoveredSample.centerX, 0.11, -hoveredSample.centerY);
       hoverRing.scale.set(ringScale, 1, ringScale);
       hoverRing.visible = true;
     } else {
@@ -1279,8 +1472,8 @@ function createSceneRenderer(options) {
 
     for (let i = 0; i < visibleSamples.length; i++) {
       const s = visibleSamples[i];
-      const dx = px - s.x;
-      const dy = py - s.y;
+      const dx = px - s.centerX;
+      const dy = py - s.centerY;
       const dist2 = dx * dx + dy * dy;
       if (dist2 > 81) continue; // 9m 快速剔除
 

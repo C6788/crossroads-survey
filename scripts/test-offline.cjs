@@ -56,6 +56,18 @@ async function main() {
       assert.equal(s.duration, scheme.duration)
       assert.ok(s.render.triangles > 0)
     }
+    // 第四轮公交车出弯时，从车身中心拾取。切换视角后立即投影。
+    const bus = await page.evaluate(() => {
+      const app = window.__JT__
+      app.setTime(659.5)
+      app.setInstantView('top')
+      const v = app.getVisibleVehicles().find(car => car.id === 'veh_0544')
+      return app.project(v.centerX, v.centerY, 0.9)
+    })
+    await page.mouse.click(bus.x, bus.y)
+    assert.equal((await state()).lockedVehicleId, 'veh_0544')
+    await page.keyboard.press('Escape')
+    assert.equal((await state()).lockedVehicleId, null)
     const input = page.locator('#fcdFileInput')
     for (const [xml, extra, message] of [
       [fcd([0]), null, '时间点不足'],
@@ -83,7 +95,10 @@ async function main() {
       if (t === 1 || t === 2) assert.equal(s.avgAccel,2)
     }
     await page.evaluate(() => window.__JT__.setTime(1))
-    assert.equal(await page.evaluate(() => window.__JT__.getVisibleVehicles()[0].x), -78)
+    assert.deepEqual(await page.evaluate(() => {
+      const { x, y, angle } = window.__JT__.getVisibleVehicles()[0]
+      return [x, y, angle]
+    }), [-78, -16.65, 90])
     await input.setInputFiles(file('alone.xml', fcd([0, 0.5, 1.5])))
     await page.waitForFunction(() => window.__JT__.getState().data.schemes === 6)
     assert.equal((await state()).signal.cycle, 165)

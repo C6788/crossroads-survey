@@ -65,7 +65,7 @@ onBeforeUnmount(() => dispose?.())
               <span class="signal-dot" id="signalDot"></span>
               <div class="signal-copy">
                 <strong id="phaseTitle">西进口 · 绿灯</strong>
-                <span id="phaseSub">剩余 54 秒 · 第 1/6 周期 · 180s</span>
+                <span id="phaseSub"></span>
               </div>
             </div>
 
@@ -108,7 +108,7 @@ onBeforeUnmount(() => dispose?.())
             </div>
 
             <button type="button" class="duration-trigger" id="durationTrigger" aria-expanded="false" title="查看当前方案全量有效仿真时长与逐周期统计明细">
-              <span id="durationBrief">有效 935s · 5.19周期 · 零误差</span>
+              <span id="durationBrief"></span>
               <em>明细 ▸</em>
             </button>
           </section>
@@ -138,7 +138,7 @@ onBeforeUnmount(() => dispose?.())
           <nav class="scheme-tabs" id="schemeTabs" aria-label="信号配时方案"></nav>
           <div class="topbar-badges">
             <div class="cycle-badge cycle-badge--dur" title="全量有效仿真时长（覆盖全部有效周期，无遗漏无重复）">
-              <span>有效时长</span><strong id="effectiveDurValue">935</strong><em>s</em>
+              <span>有效时长</span><strong id="effectiveDurValue">—</strong><em>s</em>
             </div>
             <div class="cycle-badge" title="当前方案信号周期">
               <span>周期</span><strong id="cycleValue">180</strong><em>s</em>
@@ -160,7 +160,7 @@ onBeforeUnmount(() => dispose?.())
 
           <div class="stage-tags" aria-hidden="true">
             <span class="stage-tag">R2 渠化 · 216 m × 216 m</span>
-            <span class="stage-tag stage-tag--accent" id="stageCountTag">四轮全量 772 辆 · 5.19 周期</span>
+            <span class="stage-tag stage-tag--accent" id="stageCountTag"></span>
           </div>
 
           <div class="compass" aria-hidden="true">
@@ -216,17 +216,17 @@ onBeforeUnmount(() => dispose?.())
                 <span id="phaseInline">西进口 · 绿灯</span>
                 <span class="countdown" id="phaseInlineCountdown">54 s</span>
               </div>
-              <div class="time-display"><span id="timeNow">00:00</span><span class="time-total">/ <span id="timeTotal">15:35</span></span></div>
+              <div class="time-display"><span id="timeNow">00:00</span><span class="time-total">/ <span id="timeTotal">--:--</span></span></div>
             </div>
             <div class="range-wrap">
               <div class="range-rail" aria-hidden="true">
                 <div class="range-fill" id="rangeFill"></div>
                 <div class="demand-marker" id="demandMarker" hidden></div>
               </div>
-              <input id="rangeInput" type="range" min="0" max="935" step="0.01" value="0" aria-label="仿真时刻" />
+              <input id="rangeInput" type="range" min="0" step="0.01" value="0" aria-label="仿真时刻" />
             </div>
             <div class="timeline-foot">
-              <span id="timelineWindowHint">全量有效时长 1–935 s（共 935 s / 5.19 周期）· 1 s 采样</span>
+              <span id="timelineWindowHint"></span>
               <span id="schemeSummary">第四轮 · 180 s 周期</span>
             </div>
           </div>

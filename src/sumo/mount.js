@@ -277,7 +277,7 @@ export function mountSimulation(root) {
 
       setText(
         dom.timelineWindowHint,
-        "全量有效时长 " + ds.validStart + "–" + ds.validEnd + " s（共 " + ds.effectiveDuration + " s / " + ds.totalCycles + " 周期）· 1 s 采样"
+        "全量有效时长 " + ds.validStart + "–" + ds.validEnd + " s（共 " + ds.effectiveDuration + " s / " + ds.totalCycles + " 周期）· " + activeModel.dt + " s 采样"
       );
       setText(
         dom.schemeSummary,
@@ -506,6 +506,9 @@ export function mountSimulation(root) {
           stats: s.durationStats,
         }));
       },
+      getComplianceReport() {
+        return schemesList.map((s) => Parser.validateTrafficCompliance(getOrBuildModel(s)));
+      },
       importFcdXml(xmlText, options) {
         return importScheme(xmlText, options).id;
       },
@@ -522,4 +525,5 @@ export function mountSimulation(root) {
         return sceneRenderer.project(planX, planY, heightY);
       },
     };
-  }}
+  }
+}
