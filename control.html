@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>公常路 × 光侨路 · 智能配时回放</title>
+    <link rel="icon" href="data:,">
+    <style>.shell.preview { width: min(96vw, 1690px); padding-block: 16px; }</style>
+  </head>
+  <body>
+    <div class="shell preview">
+      <h1>公常路 × 光侨路 · 智能配时回放</h1>
+      <div id="app"></div>
+    </div>
+    <script type="module">
+      import { createApp } from 'vue'
+      import Control from './src/pages/Control.vue'
+      import './src/styles/global.css'
+      createApp(Control).mount('#app')
+    </script>
+  </body>
+</html>

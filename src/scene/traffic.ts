@@ -7,6 +7,7 @@ import { addPedestrianSignals } from './pedestrianSignals'
 import { createWalkers } from './walkers'
 import { signal } from './timing'
 import { walkRemaining } from '../survey/signals'
+import { phaseAt, type Simulation } from '../control/replay'
 const activeColors = { red: '#ff392b', amber: '#ffc028', green: '#19f786' }
 type Light = keyof typeof activeColors
 
@@ -40,9 +41,9 @@ function signalHead(parent: T.Group, x: number, z: number) {
   }
 }
 
-export function addTraffic(scene: T.Scene) {
+export function addTraffic(scene: T.Scene, simulation = false) {
   const fleet = createFleet()
-  const walkers = createWalkers(scene)
+  const walkers = simulation ? null : createWalkers(scene)
   const arms = approaches.map((road, i) => {
     const arm = new T.Group()
     arm.name = road.direction
@@ -62,17 +63,21 @@ export function addTraffic(scene: T.Scene) {
     return {
       arm,
       heads: [signalHead(arm, mastX, leftZ), signalHead(arm, mastX, straightZ)],
-      pedestrian: addPedestrianSignals(arm, road),
+      pedestrian: simulation ? null : addPedestrianSignals(arm, road),
     }
   })
   const groups = arms.map((a) => a.arm)
-  return (time: number, scale: number, survey: Survey) => {
-    const current = signal(survey, time)
+  return (time: number, scale: number, survey: Survey | Simulation) => {
+    const current = 'lights' in survey ? (() => {
+      const [, , direction, lamp] = phaseAt(survey.lights, time)
+      return { w: { direction }, light: ({ g:'green', y:'amber', r:'red' } as const)[lamp] }
+    })() : signal(survey, time)
     const trips = activeAt(survey, time)
     fleet.draw(trips, groups, time, scale)
-    walkers(time, survey.people)
+    if ('people' in survey) walkers?.(time, survey.people)
     arms.forEach(({ heads, pedestrian }, i) => {
       for (const set of heads) set(current.w.direction === bearings[i] ? current.light : 'red')
+      if (!pedestrian || !('people' in survey)) return
       for (const side of ['inbound', 'outbound'] as const) {
         const remaining = walkRemaining(survey, time, bearings[i], side === 'outbound')
         pedestrian[side](remaining > 0, false)
