@@ -5,6 +5,7 @@ import {
   Plus,
   Minus,
   RotateCcw,
+  RotateCw,
   Pause,
   Play,
   X,
@@ -15,7 +16,8 @@ import {
   SkipBack,
 } from 'lucide-vue-next'
 import { friday } from '../friday/source'
-import { createClassicStage, createFridayStage } from '../friday/scene'
+import IntersectionView from '../intersection/IntersectionView.vue'
+import { createFridayPlayback } from '../friday/scene'
 import { signalAt, nextGreen, type Frame, type Visible } from '../friday/replay'
 import Inspector from '../friday/Inspector.vue'
 import FridayInfo from '../friday/FridayInfo.vue'
@@ -39,6 +41,8 @@ import {
   type Direction,
 } from '../survey'
 import { queueAt, stoppedSeconds } from '../survey/motion'
+const anomaly = { id: 'L5A-V008049', start: 36 * 60 + 33, freeze: 36 * 60 + 36 }
+let showingAnomaly = false
 const useR2 = ref(false)
 const locked = ref<number | null>(null)
 const following = ref(false)
@@ -49,6 +53,7 @@ let cursor: { x: number; y: number } | null = null
 let press: { x: number; y: number; id: number | null } | undefined
 let latest: Frame | undefined
 function clearInspection() {
+  showingAnomaly = false
   cursor = null
   locked.value = null
   following.value = false
@@ -70,9 +75,12 @@ function finishPress(e: PointerEvent) {
   clearInspection()
   locked.value = start.id
 }
+const fridayPlayback = createFridayPlayback(friday)
 function videoFrame(time: number, dt: number, data: typeof friday) {
   const chosen = locked.value ?? (cursor && !infoOpen.value ? pickAt(cursor.x, cursor.y) : null)
-  const frame = fridayStage?.draw(time, dt, data, { index: chosen, follow: following.value })
+  if (!fridayStage) return
+  const frame = fridayPlayback(data, time, chosen)
+  fridayStage.render(frame, dt, { index: chosen, follow: following.value })
   latest = frame
   const item = chosen === null ? undefined : frame?.visible.find((v) => v.index === chosen)
   if (!item && locked.value !== null) clearInspection()
@@ -86,8 +94,9 @@ function videoFrame(time: number, dt: number, data: typeof friday) {
   opposite.value = locked.value === null && (!!visible.value || (!!cursor && cursor.x > window.innerWidth * 0.66))
   return frame
 }
-const classicCanvas = ref<HTMLCanvasElement>(),
-  fridayHost = ref<HTMLElement>(),
+type Intersection = InstanceType<typeof IntersectionView>
+const classicView = ref<Intersection>(),
+  r2View = ref<Intersection>(),
   fridayFrame = shallowRef<Frame>(),
   canvas = ref<HTMLCanvasElement>(),
   labels = ref<HTMLElement>(),
@@ -168,9 +177,7 @@ const countdown = computed(() => {
 const route = useRoute(),
   router = useRouter()
 let sundayStage: ReturnType<typeof createStage> | undefined
-let r2Stage: ReturnType<typeof createFridayStage> | undefined
-let classicStage: ReturnType<typeof createClassicStage> | undefined
-let fridayStage: typeof r2Stage | typeof classicStage
+let fridayStage: ReturnType<Intersection['initialize']> | undefined
 let stage: typeof sundayStage | typeof fridayStage
 let observer: ResizeObserver | undefined
 let raf = 0,
@@ -192,11 +199,12 @@ watch([isSunday, useR2], async ([sunday], [wasSunday]) => {
   activateStage()
   previous = performance.now()
 })
-function seek(t: number) {
+function seek(t: number, resume = false) {
   if (!Number.isFinite(t)) return
-  playing.value = false
+  showingAnomaly = false
   painted = -1
   now.value = elapsed = Math.min(3600, Math.max(0, t))
+  playing.value = resume && elapsed < 3600
 }
 function jumpToBlock(t: number) {
   infoOpen.value = false
@@ -212,6 +220,10 @@ function example(id: string, t: number) {
   }
   playing.value = true
   speed.value = 1
+}
+function showAnomaly() {
+  example(anomaly.id, anomaly.start)
+  showingAnomaly = locked.value !== null
 }
 function setClock(e: Event) {
   const f = e.target as HTMLInputElement
@@ -235,8 +247,13 @@ function frame(stamp: number) {
   const dt = Math.max(0, (stamp - previous) / 1000)
   previous = stamp
   if (playing.value && !waiting.value) {
-    elapsed = Math.min(3600, elapsed + dt * speed.value)
-    if (elapsed === 3600) playing.value = false
+    // Only the timeline example freezes on the overlap. Ordinary playback runs through it.
+    const end = showingAnomaly ? anomaly.freeze : 3600
+    elapsed = Math.min(end, elapsed + dt * speed.value)
+    if (elapsed === end) {
+      playing.value = false
+      showingAnomaly = false
+    }
   }
   const data = buffer.at(elapsed, speed.value)
   if (!data) {
@@ -301,7 +318,8 @@ function drag(e: PointerEvent) {
   lastX = e.clientX
 }
 function activateStage() {
-  const host = isSunday.value ? canvas.value : useR2.value ? fridayHost.value : classicCanvas.value
+  const view = useR2.value ? r2View.value : classicView.value
+  const host = isSunday.value ? canvas.value : view?.surface
   if (!host?.clientWidth || !labels.value || !tail.value) return
   const pins = Array.from(labels.value.children) as HTMLElement[]
   try {
@@ -309,8 +327,7 @@ function activateStage() {
       sundayStage ??= createStage(canvas.value!, pins, tail.value)
       stage = sundayStage
     } else {
-      if (useR2.value) fridayStage = r2Stage ??= createFridayStage(fridayHost.value!, pins, tail.value, friday)
-      else fridayStage = classicStage ??= createClassicStage(classicCanvas.value!, pins, tail.value, friday)
+      fridayStage = view!.initialize(pins, tail.value)
       stage = fridayStage
     }
     stage.resize()
@@ -345,13 +362,11 @@ onDeactivated(() => {
   window.removeEventListener('keydown', keyboard)
   select(null)
   sundayStage?.clearBlur()
-  classicStage?.clearBlur()
+  classicView.value?.clearBlur()
 })
 onBeforeUnmount(() => {
   observer?.disconnect()
   sundayStage?.dispose()
-  r2Stage?.dispose()
-  classicStage?.dispose()
 })
 </script>
 <template>
@@ -360,12 +375,14 @@ onBeforeUnmount(() => {
       <button v-if="failed" @click="buffer.retry">加载失败，点击重试</button>
       <span v-else>正在缓冲 {{ clock(now) }} 的回放…</span>
     </div>
-    <canvas
+    <IntersectionView
+      view="classic"
+      queue-label="视频估计队尾"
       v-show="!isSunday && !useR2"
-      ref="classicCanvas"
+      ref="classicView"
       class="classic-map"
       :class="{ pending: waiting }"
-      aria-label="周五视频轨迹全景，拖动旋转，滚轮缩放，点击车辆或行人查看详情"
+      description="周五视频轨迹全景，拖动旋转，滚轮缩放，点击车辆或行人查看详情"
       @pointerdown="startDrag"
       @pointermove="drag"
       @pointerup="finishPress"
@@ -373,11 +390,14 @@ onBeforeUnmount(() => {
       @pointercancel="press = undefined"
       :style="{ cursor: inspected && locked === null ? 'pointer' : undefined }"
       @wheel.prevent="stage?.zoom(Math.exp(Math.max(-0.5, Math.min(0.5, -$event.deltaY * 0.002))))"
-    ></canvas>
-    <div
+    />
+    <IntersectionView
+      view="r2"
+      description="周五视频轨迹鸟瞰，可旋转、缩放，点击人车查看详情"
+      queue-label="视频估计队尾"
       v-show="!isSunday && useR2"
       class="friday-host"
-      ref="fridayHost"
+      ref="r2View"
       :class="{ pending: waiting }"
       @pointerdown="startDrag"
       @pointermove="drag"
@@ -386,7 +406,7 @@ onBeforeUnmount(() => {
       @pointercancel="press = undefined"
       :style="{ cursor: inspected && locked === null ? 'pointer' : undefined }"
       @wheel.prevent="stage?.zoom(Math.exp(Math.max(-0.5, Math.min(0.5, -$event.deltaY * 0.002))))"
-    ></div>
+    />
     <canvas
       v-show="isSunday"
       :class="{ pending: waiting }"
@@ -576,39 +596,56 @@ onBeforeUnmount(() => {
           @focus="playing = false"
           @change="setClock"
         />
-        <div class="track">
-          <div v-if="buffered" class="buffer-rail" title="绿色表示已缓冲的回放时段">
-            <i v-for="(ready, i) of buffered" :key="i" :class="{ ready }"></i>
+        <div class="timeline">
+          <button class="icon-btn skip" title="回退 5 秒" aria-label="回退 5 秒" @click="seek(elapsed - 5, playing)">
+            <RotateCcw /><span>5</span>
+          </button>
+          <div class="track">
+            <div v-if="buffered" class="buffer-rail" title="绿色表示已缓冲的回放时段">
+              <i v-for="(ready, i) of buffered" :key="i" :class="{ ready }"></i>
+            </div>
+            <input
+              type="range"
+              aria-label="调查时间轴"
+              :aria-valuetext="clock(now)"
+              :value="now"
+              min="0"
+              max="3600"
+              step=".1"
+              @input="seek(Number(($event.target as HTMLInputElement).value))"
+            />
+            <div class="bands" v-if="sundayReplay">
+              <button
+                v-for="b in sundayReplay.blocks"
+                :key="b.name"
+                :title="b.name + ' · ' + clock(b.from) + ' 至 ' + clock(b.until - 1) + ' 视频拟合'"
+                :class="{ active: block === b }"
+                :style="{ left: b.from / 36 + '%', width: (b.until - b.from) / 36 + '%' }"
+                @click="seek(b.from)"
+              >
+                {{ b.name }}
+              </button>
+            </div>
+            <template v-else>
+              <button
+                class="anomaly"
+                :title="clock(anomaly.start) + ' · 跟随西进口货车，查看车速突变和车身重叠'"
+                :style="{ left: anomaly.start / 36 + '%' }"
+                @click="showAnomaly"
+              >
+                异常片段
+              </button>
+              <button
+                title="17:50:10 · 切换到 L5B"
+                :style="{ left: 3010 / 36 + '%' }"
+                @click="seek(3010)"
+              >
+                L5B
+              </button>
+            </template>
           </div>
-          <input
-            type="range"
-            aria-label="调查时间轴"
-            :aria-valuetext="clock(now)"
-            :value="now"
-            min="0"
-            max="3600"
-            step=".1"
-            @input="seek(Number(($event.target as HTMLInputElement).value))"
-          />
-          <div class="bands" v-if="sundayReplay">
-            <button
-              v-for="b in sundayReplay.blocks"
-              :key="b.name"
-              :title="b.name + ' · ' + clock(b.from) + ' 至 ' + clock(b.until - 1) + ' 视频拟合'"
-              :class="{ active: block === b }"
-              :style="{ left: b.from / 36 + '%', width: (b.until - b.from) / 36 + '%' }"
-              @click="seek(b.from)"
-            >
-              {{ b.name }}
-            </button>
-          </div>
-          <button
-            v-else
-            title="17:50:10 · 切换到 L5B"
-            :style="{ left: 3010 / 36 + '%' }"
-            @click="seek(3010)"
-          >
-            L5B
+          <button class="icon-btn skip" title="快进 5 秒" aria-label="快进 5 秒" @click="seek(elapsed + 5, playing)">
+            <RotateCw /><span>5</span>
           </button>
         </div>
         <select v-model.number="speed" aria-label="回放倍速">
@@ -922,7 +959,7 @@ canvas:active {
   display: block;
 }
 .playback {
-  width: min(760px, 72vw);
+  width: min(max(760px, 49rem), 72vw);
   padding: 0.48rem 0.75rem;
   gap: 0.55rem;
 }
@@ -964,11 +1001,36 @@ canvas.pending { opacity: 0.3; }
 }
 .buffer-rail i { flex: 1; height: 3px; }
 .buffer-rail .ready { background: #158a70; }
+.timeline {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 46px;
+}
+.timeline .skip {
+  position: relative;
+  width: 38px;
+  height: 40px;
+}
+.skip svg {
+  width: 25px;
+  height: 25px;
+}
+.skip span {
+  position: absolute;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
 .track {
   position: relative;
   flex: 1;
   display: flex;
-  min-width: 60px;
+  min-width: 0;
+  container-type: inline-size;
+  margin-bottom: 14px;
 }
 .track input {
   width: 100%;
@@ -979,9 +1041,25 @@ canvas.pending { opacity: 0.3; }
 .track > button {
   position: absolute;
   top: 100%;
-  font-size: 10px;
+  translate: -50% 0;
+  min-width: 36px;
+  min-height: 22px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
   color: #0b70b3;
-  transform: translateX(-50%);
+}
+.track > button:hover {
+  background: var(--light);
+}
+.track .anomaly {
+  padding-inline: 6px;
+  background: #fff0d5;
+  color: #954600;
+}
+.track .anomaly:hover {
+  background: #ffe2af;
+  color: #743600;
 }
 .track > button:before {
   content: '';
@@ -990,6 +1068,19 @@ canvas.pending { opacity: 0.3; }
   height: 5px;
   width: 2px;
   top: -4px;
+  pointer-events: none;
+}
+.track .anomaly::before {
+  background: #e17c0c;
+}
+@container (width < 225px) {
+  .track .anomaly {
+    padding-inline: 3px;
+    font-size: 10px;
+  }
+  .track > button {
+    min-width: 28px;
+  }
 }
 .detail {
   max-height: calc(100% - 115px);
@@ -1077,10 +1168,16 @@ canvas.pending { opacity: 0.3; }
     gap: 0.18em;
     padding: 0.6em;
   }
-  .track {
+  .timeline {
     grid-row: 2;
     grid-column: 1/-1;
-    margin: 0.4em 0.5em 1em;
+  }
+  .timeline .skip {
+    width: 42px;
+    height: 44px;
+  }
+  .track > button {
+    min-height: 25px;
   }
   .playback input[type='time'] {
     width: 7.8em;
@@ -1090,7 +1187,7 @@ canvas.pending { opacity: 0.3; }
     font-size: 11px;
   }
   .controls {
-    bottom: 119px;
+    bottom: 128px;
   }
   .controls.compact {
     top: 8px;
@@ -1099,7 +1196,7 @@ canvas.pending { opacity: 0.3; }
   .detail {
     max-height: 52%;
     top: auto;
-    bottom: 110px;
+    bottom: 118px;
   }
   .widget.live {
     display: flex;

@@ -5,12 +5,18 @@ import { extensions } from '../scene/extensions'
 import { edge } from '../scene/lanes'
 import { Model } from '../scene/models'
 import { bearings, type Direction } from '../survey/types'
-import { fridayRoads } from './roads'
-import type { Frame, Pose } from './replay'
+import { intersectionRoads } from './roads'
+import type { IntersectionFrame, Point } from './frame'
 
 // Reuse only the R2 park, plaza and architecture. Leave its two CAD road
 // layers empty so there is exactly one set of stop bars and lane centres.
-export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTMLElement) {
+export function createR2View(
+  host: HTMLElement,
+  labels: HTMLElement[],
+  tail: HTMLElement,
+  description: string,
+  queueLabel: string,
+) {
   const view = createSceneRenderer({
     viewport: host,
     sceneHost: host,
@@ -18,7 +24,7 @@ export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTM
     initialView: 'bird',
   })
   const { camera, cam, scene, renderer } = view
-  view.canvas.setAttribute('aria-label', '周五视频轨迹鸟瞰，可旋转、缩放，点击人车查看详情')
+  view.canvas.setAttribute('aria-label', description)
   for (const child of scene.children) {
     if (!(child instanceof T.Group)) continue
     child.visible = ['道路与现场环境', '绿化'].includes(child.name)
@@ -27,7 +33,10 @@ export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTM
     for (const group of child.children) {
       if (!(group instanceof T.Group)) continue
       const { x, z } = group.position
-      if (Math.abs(z) < fridayRoads[1].halfWidth + 5 || Math.abs(x) < fridayRoads[0].halfWidth + 5)
+      if (
+        Math.abs(z) < intersectionRoads[1].halfWidth + 5 ||
+        Math.abs(x) < intersectionRoads[0].halfWidth + 5
+      )
         group.visible = false
     }
   }
@@ -36,13 +45,13 @@ export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTM
   field.position.y = -0.065
   field.receiveShadow = true
   scene.add(field)
-  const map = groundMap(fridayRoads)
+  const map = groundMap(intersectionRoads)
   const canvas = map.image as HTMLCanvasElement,
     ctx = canvas.getContext('2d')!
   // Use the central carriageways and rounded slip corners of the common
   // map only. The surrounding R2 lawns keep their own paths and court.
-  const a = fridayRoads[1].halfWidth + 5.65,
-    b = fridayRoads[0].halfWidth + 5.65,
+  const a = intersectionRoads[1].halfWidth + 5.65,
+    b = intersectionRoads[0].halfWidth + 5.65,
     r = 21.45
   ctx.save()
   const k = canvas.width / (2 * edge)
@@ -72,8 +81,8 @@ export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTM
   ground.rotation.x = -Math.PI / 2
   ground.receiveShadow = true
   scene.add(ground)
-  extensions(scene, fridayRoads)
-  for (const [i, road] of fridayRoads.entries()) {
+  extensions(scene, intersectionRoads)
+  for (const [i, road] of intersectionRoads.entries()) {
     const fixtures = new Model()
     fixtures.add(19 + road.dx, 2.39, 13.35 + road.dz, 0.24, 4.8, 0.24, '#46505a')
     const crown = new T.DodecahedronGeometry(0.5, 0)
@@ -98,7 +107,7 @@ export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTM
     wide = false,
     follow = false,
     snap = true
-  let tracked: Pose | null = null,
+  let tracked: Point | null = null,
     trackZoom = 1
   const initial = 0.49 + Math.PI / 2
   let yaw = initial,
@@ -111,7 +120,7 @@ export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTM
     view.resize()
     snap = true
   }
-  function draw(dt: number, frame: Frame) {
+  function draw(dt: number, frame: IntersectionFrame) {
     const compact = w <= 960
     const queue = frame.queues.find((q) => q.dir === selected)
     const pos = tracked ?? (follow ? queue?.endPoint : null)
@@ -157,7 +166,7 @@ export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTM
       const [x, y] = point(queue.endPoint.x, queue.endPoint.y, 5)
       if (x > 58 && x < w - 58 && y > 40 && y < h - 96) {
         tail.hidden = false
-        tail.textContent = '视频估计队尾 · ' + queue.m.toFixed(1) + ' m'
+        tail.textContent = queueLabel + ' · ' + queue.m.toFixed(1) + ' m'
         tail.style.transform = 'translate(-50%, -100%) translate(' + x + 'px,' + y + 'px)'
       }
     }
@@ -185,7 +194,7 @@ export function createR2View(host: HTMLElement, labels: HTMLElement[], tail: HTM
     draw,
     dispose: view.dispose,
     reset,
-    track(point: Pose | null) {
+    track(point: Point | null) {
       if (point && !tracked) trackZoom = 1
       tracked = point
     },

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { vehicle } from '../scene/vehicles'
 import { pedestrian, Model } from '../scene/models'
-import { type Frame, type Friday, type Motor } from './replay'
+import type { IntersectionFrame, RenderActor } from './frame'
 import { chassis, wheelPose } from './wheels'
 
 const colors = {
@@ -49,24 +49,26 @@ function wheel() {
   return m.mesh()
 }
 
-export function actors(scene: T.Scene, source: Friday) {
+export function actors(scene: T.Scene) {
+  let capacity = 160
   const fleets = new Map<string, T.InstancedMesh>()
   const people = shirts.map(() => [] as ReturnType<typeof pedestrian>[])
-  const wheels = fleet(scene, wheel(), 6 * 160, '随行程滚动的车轮')
+  const wheels = fleet(scene, wheel(), 6 * capacity, '随行程滚动的车轮')
   const shade = new T.Mesh(
     new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: '#171b20', transparent: true, opacity: 0.31, depthWrite: false }),
   )
-  const shadows = fleet(scene, shade, 160, '车底阴影')
+  const shadows = fleet(scene, shade, capacity, '车底阴影')
   const matrix = new T.Matrix4(),
     temp = new T.Matrix4(),
     steer = new T.Matrix4(),
     spin = new T.Matrix4()
   const scale = new T.Vector3()
-  function batch(a: Motor, index: number) {
+  function batch(a: RenderActor['agent'], index: number) {
+    if (a.body === 'walk') throw Error('行人没有车身')
     const type = a.body === 'truck' ? 'dump' : a.body
     const color =
-      type === 'bus' ? '#289599' : type === 'dump' ? trucks[index % trucks.length] : colors[a.paint]
+      type === 'bus' ? '#289599' : type === 'dump' ? trucks[index % trucks.length] : colors[a.paint ?? 'grey']
     const key = type + color
     let mesh = fleets.get(key)
     if (!mesh) {
@@ -76,19 +78,30 @@ export function actors(scene: T.Scene, source: Friday) {
       geo.computeBoundingBox()
       const b = geo.boundingBox!,
         size = b.getSize(new T.Vector3())
-      const [length, width] = source.sizes[a.body]
       geo.translate(-(b.min.x + b.max.x) / 2, 0, 0)
-      geo.scale(length / size.x, 1, width / size.z)
-      mesh = fleet(scene, template, 160, key)
+      geo.scale(1 / size.x, 1, 1 / size.z)
+      mesh = fleet(scene, template, capacity, key)
       fleets.set(key, mesh)
     }
     return mesh
   }
-  return (frame: Frame) => {
+  return (frame: IntersectionFrame) => {
+    // A simulation may put more vehicles on screen than a survey. Grow
+    // instance buffers together instead of losing wheels or whole vehicles.
+    if (frame.visible.length > capacity) {
+      capacity = Math.max(2 * capacity, frame.visible.length)
+      for (const mesh of [...fleets.values(), wheels, shadows]) {
+        const n = mesh === wheels ? capacity * 6 : capacity
+        mesh.dispose()
+        mesh.instanceMatrix = new T.InstancedBufferAttribute(new Float32Array(n * 16), 16).setUsage(
+          T.DynamicDrawUsage,
+        )
+      }
+    }
     wheels.count = shadows.count = 0
     for (const m of fleets.values()) m.count = 0
     const used = shirts.map(() => 0)
-    for (const { agent, pose, index, track } of frame.visible) {
+    for (const { agent, pose, index, size } of frame.visible) {
       const { x, y, yaw } = pose
       if (agent.body === 'walk') {
         const c = index % shirts.length,
@@ -110,10 +123,11 @@ export function actors(scene: T.Scene, source: Friday) {
         continue
       }
       const mesh = batch(agent, index)
-      const [length, width] = source.sizes[agent.body]
+      const [length, width] = size
       const spec = chassis[agent.body]
+      const ratio = length / spec.length
       matrix.makeRotationY(yaw).setPosition(x, 0, -y)
-      mesh.setMatrixAt(mesh.count++, matrix)
+      mesh.setMatrixAt(mesh.count++, temp.copy(matrix).scale(scale.set(length, 1, width)))
       temp
         .makeTranslation(-0.08, 0.018, 0)
         .scale(scale.set(length * 0.99, 1, width * 1.07))
@@ -122,9 +136,9 @@ export function actors(scene: T.Scene, source: Friday) {
       for (const axle of spec.axles) {
         for (const sign of [-1, 1]) {
           const dz = sign * (width * 0.5 - spec.width * 0.29)
-          const angles = wheelPose(pose, track, agent.body, dz, axle === spec.front)
+          const angles = wheelPose(pose, agent.body, dz, axle === spec.front, ratio)
           temp
-            .makeTranslation(axle, spec.radius + 0.008, dz)
+            .makeTranslation(axle * ratio, spec.radius + 0.008, dz)
             .multiply(steer.makeRotationY(angles.steer))
             .multiply(spin.makeRotationZ(angles.roll))
             .scale(scale.set(spec.radius, spec.radius, spec.width))

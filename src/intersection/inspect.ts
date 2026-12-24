@@ -1,17 +1,12 @@
 import * as T from 'three'
-import { sample, type Friday, type Frame, type Visible } from './replay'
+import type { IntersectionFrame, RenderActor } from './frame'
 
-export interface Highlight {
-  index: number | null
-  follow: boolean
-}
 const heights = { car: 1.67, van: 2.8, bus: 2.7, truck: 3.15, walk: 1.86 }
 
 export function pick(
   camera: T.OrthographicCamera,
   host: HTMLElement,
-  source: Friday,
-  frame: Frame,
+  frame: Pick<IntersectionFrame, 'visible'>,
   clientX: number,
   clientY: number,
   touch = false,
@@ -29,10 +24,10 @@ export function pick(
     box = new T.Box3()
   let best = Infinity,
     id: number | null = null
-  for (const { agent, pose, index } of frame.visible) {
+  for (const { agent, pose, index, size } of frame.visible) {
     const { x: px, y: py, yaw } = pose
     const walk = agent.body === 'walk'
-    const [len, width] = agent.body === 'walk' ? [0.6, 0.58] : source.sizes[agent.body]
+    const [len, width] = size
     const h = heights[agent.body]
     transform.makeRotationY(yaw).setPosition(px, 0, -py).invert()
     local.copy(ray.ray).applyMatrix4(transform)
@@ -60,7 +55,7 @@ export function pick(
   return id
 }
 
-export function createHighlight(scene: T.Scene, source: Friday) {
+export function createHighlight(scene: T.Scene) {
   const ring = new T.Mesh(
     new T.RingGeometry(0.9, 1, 64).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: '#12adff', depthWrite: false, side: T.DoubleSide }),
@@ -92,18 +87,20 @@ export function createHighlight(scene: T.Scene, source: Friday) {
   ribbon.frustumCulled = false
   ring.visible = ribbon.visible = false
   scene.add(ring, ribbon)
-  return (item: Visible | undefined, time: number) => {
-    ring.visible = ribbon.visible = !!item
+  return (item: RenderActor | undefined, { time, trace }: IntersectionFrame) => {
+    ring.visible = !!item
+    ribbon.visible = !!item && !!trace
     if (!item) return
-    const { agent, pose, track } = item
+    const { agent, pose, size } = item
     const walk = agent.body === 'walk'
-    const [length, width] = agent.body === 'walk' ? [1.3, 1.3] : source.sizes[agent.body]
+    const [length, width] = agent.body === 'walk' ? [1.3, 1.3] : size
     ring.position.set(pose.x, 0.095, -pose.y)
     ring.scale.set(length / 2 + 0.65, 1, width / 2 + 0.65)
     ring.rotation.y = pose.yaw
+    if (!trace) return
     const start = Math.max(agent.start, time - 6)
     for (let i = 0; i < n; i++) {
-      const p = sample(track, start + ((time - start) * i) / (n - 1) - agent.start)
+      const p = trace(start + ((time - start) * i) / (n - 1))
       const w = (walk ? 0.12 : 0.29) * (0.4 + (0.6 * i) / (n - 1))
       const a = w * Math.sin(p.yaw),
         b = w * Math.cos(p.yaw)

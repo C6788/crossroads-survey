@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { CarFront, Footprints, LocateFixed, X } from 'lucide-vue-next'
 import { clock, names } from '../survey/types'
 import { bodies, turns, quality, type Visible } from './replay'
-import { wheelbase, steerDegrees } from './wheels'
+import { wheelbase, steerDegrees } from '../intersection/wheels'
 
 const props = defineProps<{
   item: Visible
@@ -24,7 +24,11 @@ const title = computed(() => {
     return names[agent.arm] + ' · ' + turns[agent.turn] + source
   }
   const leg = agent.legs.find((v) => v.start <= props.time && v.end >= props.time)
-  if (!leg) return '交通岛 · 衔接路段'
+  if (!leg) {
+    if (props.time < agent.legs[0].start) return '过街前 · 视频记录'
+    if (props.time > agent.legs[agent.legs.length - 1].end) return '过街后 · 视频记录'
+    return '交通岛 · 衔接路段'
+  }
   const dir = names[leg.arm][0] + '侧'
   if (leg.kind === 'slip')
     return dir + '右转道 · ' + (leg.direction.endsWith('corner') ? '往交通岛' : '往人行道')
@@ -38,7 +42,11 @@ const state = computed(() => {
   if (p.value.lane === 0) return agent.release === null ? '过线位置补估' : '已过线'
   const lane =
     agent.turn === 'right' && agent.lastLane === p.value.lane ? '右转道' : '第 ' + p.value.lane + ' 车道'
-  return lane + (p.value.speed < 0.5 ? ' · 停车' : '')
+  if (p.value.stopped) {
+    const inferred = agent.stopEstimated || (agent.gate !== null && props.time < agent.gate)
+    return lane + (inferred ? ' · 停车估计' : ' · 停车')
+  }
+  return lane + (p.value.speed < 0.5 ? ' · 缓行' : '')
 })
 const steer = computed(() => {
   const agent = a.value
@@ -48,8 +56,10 @@ const steer = computed(() => {
 })
 const note = computed(() => {
   const flags = p.value.quality
+  if (flags & quality.linkedOutlet) return flags & quality.interpolated ? '出口接续 · 插值' : '出口轨迹接续'
   if (flags & quality.estimatedCrosswalk) return '过街位置补估'
   if (flags & quality.interpolated) return '缺失帧插值'
+  if (flags & quality.footway) return '过街前后轨迹'
   if (flags & quality.estimatedCrossing) return '过线时刻补估'
   if (flags & quality.partialTrack) return '过线记录缺失'
   if (flags & quality.adjustedBody) return '车身位置校正'

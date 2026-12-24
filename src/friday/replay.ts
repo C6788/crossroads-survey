@@ -1,4 +1,5 @@
-import { runningGear } from './wheels.ts'
+import { runningGear } from '../intersection/wheels.ts'
+import { pedestrianSize, type BodySize } from '../intersection/frame.ts'
 import { bearings, type Direction } from '../survey/types.ts'
 
 export const bodies = { car: '小客车', van: '面包车', truck: '货车', bus: '大客车' }
@@ -13,6 +14,8 @@ export const quality = {
   adjustedBody: 16,
   estimatedCrossing: 32,
   partialTrack: 64,
+  linkedOutlet: 128,
+  footway: 256,
 } as const
 interface Phase {
   end: number
@@ -37,6 +40,10 @@ export interface Motor extends Actor {
   gate: number | null
   release: number | null
   stopped: number
+  stopSpans: [number, number][]
+  stopEstimated: boolean
+  continuation: string | null
+  linkStart: number | null
   filled: boolean
   paint: 'red' | 'blue' | 'green' | 'white' | 'grey' | 'dark'
   firstLane: number
@@ -67,6 +74,12 @@ export interface Friday {
   evidence: Record<string, string>
   signals: Phase[]
   report: {
+    linkCandidates: number
+    links: number
+    linkedSamples: number
+    yieldConflicts: number
+    longerWalks: number
+    contextSamples: number
     laneTies: number
     exitMatches: number
     entries: number
@@ -118,6 +131,7 @@ export interface Track {
   accel: Float64Array
   distance: Float64Array
   lane: Float64Array
+  stops: [number, number][]
   quality: Float64Array
   travelled: Float64Array
   curvature: Float64Array
@@ -190,6 +204,7 @@ export function decode(encoded: string, agent: Agent): Track {
     distance,
     lane,
     quality,
+    stops: agent.body === 'walk' ? [] : agent.stopSpans,
     travelled,
     ...runningGear(agent.body, travelled, yaw),
     dx: slope(x, time),
@@ -231,6 +246,8 @@ export function sample(track: Track, time: number) {
     rearTravel: mix(track.rearTravel[i], track.rearTravel[j], s),
     frontTurn: mix(track.frontTurn[i], track.frontTurn[j], s),
     travelled,
+    initialYaw: track.yaw[0],
+    stopped: track.stops.some(([begin, end]) => time >= begin && time < end),
     speed: linear(track.speed),
     accel: q & quality.noAcceleration ? null : linear(track.accel),
     east: linear(track.east),
@@ -249,6 +266,7 @@ export interface Visible {
   pose: Pose
   index: number
   track: Track
+  size: BodySize
   gap: number | null
 }
 
@@ -282,7 +300,8 @@ export function createPlayer(source: Friday) {
         decoded.set(index, track)
       }
       const pose = sample(track, t - agent.start)
-      const item: Visible = { agent, pose, index, track, gap: null }
+      const size = agent.body === 'walk' ? pedestrianSize : data.sizes[agent.body]
+      const item: Visible = { agent, pose, index, size, track, gap: null }
       visible.push(item)
       if (agent.body === 'walk') {
         people++
@@ -297,7 +316,7 @@ export function createPlayer(source: Friday) {
       lane.push(item)
       const q = queues[bearings.indexOf(agent.arm)]
       q.present++
-      if (pose.speed >= 0.5) continue
+      if (!pose.stopped) continue
       q.n++
       const half = data.sizes[agent.body][0] / 2
       const dist = pose.distance + half

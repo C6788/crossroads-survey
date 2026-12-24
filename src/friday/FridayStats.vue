@@ -75,7 +75,7 @@ const lanes = {
     <div class="axis">
       <span>0 m</span><span>{{ scale / 2 }} m</span><span>{{ scale }} m</span>
     </div>
-    <p>按视频范围内低于 0.5 m/s 的车辆估算，量至最远车尾。超出镜头的队列未计入。</p>
+    <p>按视频可见的停车车辆估算至最远车尾。缺少停车记录时，要求速度连续至少 1 秒低于 0.5 m/s，并核对位移。</p>
     <div class="pair">
       累计过停止线或让行线 <b>{{ released.length }} 辆</b>
     </div>
@@ -85,7 +85,7 @@ const lanes = {
     <div v-if="!selected" class="pair">
       当前可见轨迹 <b>{{ frame.cars }} 辆 · {{ frame.people }} 人</b>
     </div>
-    <p>上游与路口分别计数。片头已在队列中的车可能只拍到过线，片尾也可能只拍到驶入。</p>
+    <p>接续出口轨迹不重复计数。停车时长按上游断面至过线的区间计算，仅拍到过线时按镜头内的停车估计。</p>
     <h3>车型与转向 · 含补全</h3>
     <div class="distributions">
       <div v-for="item in [...distribution, ...byTurn]" :key="item.name" class="pair">

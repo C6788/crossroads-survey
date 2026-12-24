@@ -35,7 +35,7 @@ def digest(path):
 
 
 def geometry():
-    command = "import {layout} from './src/friday/roads.ts'; console.log(JSON.stringify(layout))"
+    command = "import {layout} from './src/intersection/roads.ts'; console.log(JSON.stringify(layout))"
     return json.loads(subprocess.check_output(["node", "--input-type=module", "-e", command], cwd=ROOT))
 
 
@@ -95,7 +95,7 @@ def load(kind, keys):
         """
        SELECT journey_id, frame_id, t_project_s AS t, smooth_x, smooth_y,
               east_m_est AS east, north_m_est AS north, speed_est_mps AS speed,
-              heading_deg_est AS heading, confidence, top_r, top_g, top_b
+              heading_deg_est AS heading, confidence, top_r, top_g, top_b, mid_r, mid_g, mid_b, class_inferred
        FROM read_parquet(?) SEMI JOIN roster USING (journey_id)
        ORDER BY journey_id, t_project_s, frame_id
     """,

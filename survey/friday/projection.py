@@ -6,6 +6,7 @@ import numpy as np
 from evidence import ARMS, LAYOUT, MARKINGS, ROADS, SCALE, offset, project
 from scipy.ndimage import gaussian_filter1d
 from scipy.optimize import isotonic_regression
+from stopping import right_progress
 
 
 def smooth(x, width=2.1):
@@ -311,6 +312,9 @@ def car(tr, entry, release, ref, lines, exit_lane):
     # Preserve the physical video crossing time; fit the measured progression
     # to the display arc length rather than advancing it with a model speed.
     passed = float(release["t_project_s"]) if release else None
+    if slip:
+        gate = float(entry["t_project_s"]) if entry else None
+        travel = right_progress(tr, travel, gate, passed)
     if passed is not None:
         s = travel - np.interp(passed, t, travel)
     else:

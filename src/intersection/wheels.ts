@@ -1,12 +1,12 @@
-import type { CarBody, Pose, Track } from './replay.ts'
+import type { VehicleBody as CarBody, Motion } from './frame.ts'
 
 // Visual chassis dimensions in metres. The video does not measure wheel radius
 // or the steering rack. These dimensions drive both animation and the inspector.
 export const chassis = {
-  car: { radius: 0.36, width: 0.23, front: 1.24, rear: -1.24, axles: [1.24, -1.24] },
-  van: { radius: 0.39, width: 0.25, front: 1.54, rear: -1.54, axles: [1.54, -1.54] },
-  truck: { radius: 0.5, width: 0.34, front: 2.38, rear: -1.86, axles: [2.38, -1.32, -2.4] },
-  bus: { radius: 0.47, width: 0.32, front: 3.54, rear: -3.54, axles: [3.54, -3.54] },
+  car: { length: 4.12, radius: 0.36, width: 0.23, front: 1.24, rear: -1.24, axles: [1.24, -1.24] },
+  van: { length: 4.85, radius: 0.39, width: 0.25, front: 1.54, rear: -1.54, axles: [1.54, -1.54] },
+  truck: { length: 6.65, radius: 0.5, width: 0.34, front: 2.38, rear: -1.86, axles: [2.38, -1.32, -2.4] },
+  bus: { length: 10.4, radius: 0.47, width: 0.32, front: 3.54, rear: -3.54, axles: [3.54, -3.54] },
 }
 export const wheelbase = (body: CarBody) => chassis[body].front - chassis[body].rear
 
@@ -60,10 +60,10 @@ export function runningGear(body: CarBody | 'walk', distance: Float64Array, tang
   return { yaw, curvature, frontTravel, rearTravel, frontTurn }
 }
 
-export function wheelPose(pose: Pose, track: Track, body: CarBody, offset: number, front: boolean) {
-  const steer = front ? steering(pose.curvature, wheelbase(body), offset) : 0
+export function wheelPose(pose: Motion, body: CarBody, offset: number, front: boolean, scale = 1) {
+  const steer = front ? steering(pose.curvature, wheelbase(body) * scale, offset) : 0
   const distance = front
     ? pose.frontTravel + offset * pose.frontTurn
-    : pose.rearTravel + offset * (pose.yaw - track.yaw[0])
+    : pose.rearTravel + offset * (pose.yaw - pose.initialYaw)
   return { steer, roll: -distance / chassis[body].radius }
 }

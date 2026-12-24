@@ -24,7 +24,7 @@ interface QueueMarker {
 export function createRoadStage<Data, Q extends QueueMarker>(
   canvas: HTMLCanvasElement, labels: HTMLElement[], tail: HTMLElement,
   makeTraffic: (scene: T.Scene) => (time: number, scale: number, data: Data) => Q[],
-  { simulation = false, longView = false, roads = approaches } = {},
+  { simulation = false, longView = false, roads = approaches, queueLabel = '模拟队尾' } = {},
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -170,7 +170,7 @@ export function createRoadStage<Data, Q extends QueueMarker>(
       const x = (1 + p.x) * w / 2, y = (1 - p.y) * h / 2
       if (x > 58 && x < w - 58 && y > 50 && y < h - 87) {
         tail.hidden = false
-        tail.textContent = (longView ? '视频估计队尾 · ' : '模拟队尾 · ') + queue.m.toFixed(1) + ' m'
+        tail.textContent = queueLabel + ' · ' + queue.m.toFixed(1) + ' m'
         tail.style.transform = 'translate(-50%, -100%) translate(' + x + 'px,' + y + 'px)'
       }
     }

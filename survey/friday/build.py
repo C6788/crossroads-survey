@@ -5,10 +5,10 @@ import json
 from collections import defaultdict
 
 import numpy as np
+from continuity import LINK, candidates, footway, link, walk_windows
 from evidence import (
     ARMS,
     CALIBRATION,
-    END,
     OUTPUT,
     SOURCES,
     digest,
@@ -24,6 +24,7 @@ from outlets import outlet, receiving_lane, references
 from pack import STRIDE, pack
 from projection import car, fade, outlet_crossing, walk, yield_lines
 from registration import SIZES, fit_approach, stop_lanes
+from stopping import intervals, occupied_crossing, stops
 
 
 def tag(raw):
@@ -52,7 +53,13 @@ def motors(report):
         entries=len(entries), releases=len(releases), linked=len(entries.keys() & releases.keys())
     )
     keys = entries.keys() | releases.keys()
-    raw, refs = load("vehicle", keys)
+    # Only consume unused, explicitly associated outlet IDs, at most once.
+    matches = candidates(releases, keys)
+    walks = defaultdict(list)
+    for row in rows("model/slip_walks.csv"):
+        walks[row["arm"]].append((project(row, "start_clip_s"), project(row, "end_clip_s")))
+    report.update(linkCandidates=len(matches), links=0, linkedSamples=0, yieldConflicts=0)
+    raw, refs = load("vehicle", keys | set(matches.values()))
     exits = references(refs, releases)
     lines = yield_lines(refs, releases)
     resolved = stop_lanes(releases)
@@ -67,21 +74,37 @@ def motors(report):
         mask = (times >= span(key)[0]) & (times < span(key)[1])
         part = select(raw[key], mask)
         report["motorSamples"] += len(part["t"])
-        tr = movement(part)
-        paint_event = {**release, "lane": resolved[key]} if key in resolved else release
-        if not paint_event:
-            paint_event = outlet_crossing(tr, entry, refs[key], lines)
-            report["exitMatches"] += int(paint_event is not None)
-        exit_lane = receiving_lane(tr, paint_event, exits)
-        x, y, d, lane, origin, final, measured = car(tr, entry, paint_event, refs[key], lines, exit_lane)
+        gate = float(entry["t_project_s"]) if entry else None
+        passed = float(release["t_project_s"]) if release else None
+        other = raw.get(matches.get(key))
+        combined = link(part, other, release)
+        while True:
+            tr = movement(combined)
+            stopped, estimated = stops(tr, raw[key], entry, gate, passed)
+            joined = combined is not part
+            paint_event = {**release, "lane": resolved[key]} if key in resolved else release
+            if not paint_event:
+                paint_event = outlet_crossing(tr, entry, refs[key], lines)
+                report["exitMatches"] += int(paint_event is not None)
+            exit_lane = receiving_lane(tr, paint_event, exits)
+            x, y, d, lane, origin, final, measured = car(
+                tr, entry, paint_event, refs[key], lines, exit_lane
+            )
+            if not joined:
+                break
+            if occupied_crossing(
+                release, part["t"][-1], other["t"][0], d, tr["t"], SIZES[event["class_final"]][0], walks
+            ):
+                combined = part
+                report["yieldConflicts"] += 1
+                continue
+            report["links"] += 1
+            report["linkedSamples"] += len(combined["t"]) - len(part["t"])
+            tr["quality"][tr["t"] > part["t"][-1]] |= LINK
+            break
         if key in resolved:
             tr["quality"] |= 16
         x, y = outlet(tr, paint_event, x, y, exits)
-        gate = float(entry["t_project_s"]) if entry else None
-        passed = float(release["t_project_s"]) if release else None
-        # Standing time only covers the observed section before passing.
-        left, right = np.maximum(tr["t"][:-1], gate or 0), np.minimum(tr["t"][1:], passed or END)
-        stopped = float(np.maximum(0, right - left)[tr["v"][:-1] < 0.5].sum())
         meta = dict(
             id=key,
             arm=event["arm"],
@@ -91,7 +114,11 @@ def motors(report):
             filled=event["turn_filled"] == "True",
             gate=gate,
             release=passed,
-            stopped=round(stopped, 2),
+            stopped=round(stopped, 3),
+            stopSpans=intervals(tr),
+            stopEstimated=estimated,
+            continuation=matches[key] if joined else None,
+            linkStart=round(float(part["t"][-1]), 6) if joined else None,
             paint=tag(part),
             firstLane=origin,
             lastLane=final,
@@ -109,7 +136,7 @@ def walkers(report):
     trips, slips = rows("source/friday/walk/trips.csv"), rows("model/slip_walks.csv")
     tracks, _ = load("pedestrian", {i["journey_id"] for i in trips + slips})
     by_person = defaultdict(list)
-    report.update(main=0, slip=0, walkSamples=0)
+    report.update(main=0, slip=0, walkSamples=0, contextSamples=0, longerWalks=0)
     for slip, source in [(False, trips), (True, slips)]:
         for row in source:
             key = row["journey_id"]
@@ -137,54 +164,36 @@ def walkers(report):
             )
             by_person[row.get("person_key") or key].append((info, row, slip))
     report["people"] = len(by_person)
-    for person, legs in sorted(by_person.items()):
-        # Only bridge a short adjacent island transfer for the same identified
-        # person. Keep different video IDs and long absences as separate spans.
-        groups = []
-        for leg in sorted(legs, key=lambda item: item[0]["start"]):
-            info = leg[0]
-            if (
-                not groups
-                or info["journey"] != groups[-1][-1][0]["journey"]
-                or info["start"] - groups[-1][-1][0]["end"] > 12
-            ):
-                groups.append([])
-            groups[-1].append(leg)
-        for group in groups:
-            infos = [leg[0] for leg in group]
-            raw = tracks[infos[0]["journey"]]
-            mask = (raw["t"] >= infos[0]["start"] - 0.00001) & (raw["t"] <= infos[-1]["end"] + 0.00001)
-            source = select(raw, mask)
-            report["walkSamples"] += len(source["t"])
-            tr = movement(source, True)
-            t = tr["t"]
-            x, y, d = [np.zeros_like(t) for _ in range(3)]
-            joins = []
-            for i, (info, row, slip) in enumerate(group):
-                k = (t >= info["start"] - 0.00001) & (t <= info["end"] + 0.00001)
-                x[k], y[k], d[k] = walk(select(tr, k), row, slip)
-                if info["inferred"]:
-                    tr["quality"][k] |= 8
-                if i:
-                    joins.append((infos[i - 1]["end"], info["start"]))
-            for lo, hi in joins:
-                # There is no painted line between these two measured legs.
-                # Blend positions on the island and explicitly tag the link.
-                a = max(0, np.searchsorted(t, lo - 1.65) - 1)
-                b = min(len(t) - 1, np.searchsorted(t, hi + 1.65))
-                sl = slice(a, b + 1)
-                f = (t[sl] - t[a]) / (t[b] - t[a])
-                for p in (x, y, d):
-                    p[sl] = p[a] + (p[b] - p[a]) * (0.55 * f + 0.45 * fade(f))
-                tr["quality"][sl] |= 8
-            yield pack(
-                tr,
-                x,
-                y,
-                d,
-                np.zeros_like(t),
-                dict(id=person, arm=infos[0]["arm"], body="walk", legs=infos),
-            )
+    for person, group, source, original in walk_windows(by_person, tracks):
+        infos = [leg[0] for leg in group]
+        report["walkSamples"] += original
+        report["contextSamples"] += len(source["t"]) - original
+        report["longerWalks"] += int(len(source["t"]) > original)
+        tr = movement(source, True)
+        t = tr["t"]
+        x, y, d = [np.zeros_like(t) for _ in range(3)]
+        joins = []
+        for i, (info, row, slip) in enumerate(group):
+            k = (t >= info["start"] - 0.00001) & (t <= info["end"] + 0.00001)
+            x[k], y[k], d[k] = walk(select(tr, k), row, slip)
+            if info["inferred"]:
+                tr["quality"][k] |= 8
+            if i:
+                joins.append((infos[i - 1]["end"], info["start"]))
+        for lo, hi in joins:
+            # There is no painted line between these two measured legs.
+            # Blend positions on the island and explicitly tag the link.
+            a = max(0, np.searchsorted(t, lo - 1.65) - 1)
+            b = min(len(t) - 1, np.searchsorted(t, hi + 1.65))
+            sl = slice(a, b + 1)
+            f = (t[sl] - t[a]) / (t[b] - t[a])
+            for p in (x, y, d):
+                p[sl] = p[a] + (p[b] - p[a]) * (0.55 * f + 0.45 * fade(f))
+            tr["quality"][sl] |= 8
+        footway(tr, x, y, d, infos[0], True)
+        footway(tr, x, y, d, infos[-1], False)
+        meta = dict(id=person, arm=infos[0]["arm"], body="walk", legs=infos)
+        yield pack(tr, x, y, d, np.zeros_like(t), meta)
 
 
 def main():
@@ -195,10 +204,12 @@ def main():
     inputs = {
         name: digest(name)
         for name in (
-            "src/friday/roads.ts",
+            "src/intersection/roads.ts",
             "src/scene/slip.ts",
             "src/scene/lanes.ts",
             "survey/friday/build.py",
+            "survey/friday/continuity.py",
+            "survey/friday/stopping.py",
             "survey/friday/projection.py",
             "survey/friday/evidence.py",
             "survey/friday/pack.py",
@@ -207,7 +218,7 @@ def main():
         )
     }
     data = dict(
-        version="L5-video-1",
+        version="L5-video-2",
         step=1,
         stride=STRIDE,
         agents=agents,

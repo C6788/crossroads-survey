@@ -13,7 +13,7 @@ const sections = {
 }
 const start = (arm: Direction) => sections[arm].halfWidth - sections[arm].straight * laneWidth
 
-export const fridayRoads: Approach[] = bearings.map((direction, i) => {
+export const intersectionRoads: Approach[] = bearings.map((direction, i) => {
   const { left, straight, halfWidth } = sections[direction]
   const rightFrom = bearings[(i + 1) % 4]
   const throughFrom = bearings[(i + 2) % 4]
@@ -55,4 +55,12 @@ export const fridayRoads: Approach[] = bearings.map((direction, i) => {
   }
 })
 
-export const layout = { roads: fridayRoads, bend, radius, slipWidth, slipCrossing, zebraOffset, zebraWidth }
+export const layout = {
+  roads: intersectionRoads,
+  bend,
+  radius,
+  slipWidth,
+  slipCrossing,
+  zebraOffset,
+  zebraWidth,
+}
