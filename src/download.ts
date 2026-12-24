@@ -1,4 +1,4 @@
-// Only revoke URLs created here. Online archives use ordinary relative links.
+// Only revoke URLs created here.
 export function saveFile(filename: string, source: Blob | string, lifetime = 3000) {
   const link = document.createElement('a')
   link.download = filename

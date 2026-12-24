@@ -1,7 +1,5 @@
-import { join } from 'node:path'
 import { readFile, writeFile } from 'node:fs/promises'
 import { build } from 'vite'
-import archives from '../src/downloads.json' with { type: 'json' }
 
 // Build the standalone bundle in memory so dist stays split for the web.
 const { output: assets } = await build({ mode: 'offline', build: {
@@ -20,14 +18,9 @@ const styles = css.replace(
   () => 'data:image/png;base64,' + sheet,
 )
 if (!styles.includes('data:image/png')) throw new Error('未能嵌入本地图标。')
-// 把 ZIP 作为非执行数据放在脚本外，单独复制 HTML 后仍能离线下载。
-const downloads = await Promise.all(archives.map(async ({ id, filename }) => {
-  const base64 = await readFile(join('dist', 'downloads', filename), 'base64')
-  return `<script type="application/octet-stream" id="archive-${id}">${base64}</script>`
-}))
 const output = html
   .replace(script[0], '')
   .replace(link[0], () => '<style>' + styles + '</style>')
-  .replace('</body>', () => downloads.join('') + '<script>' + js.replace(/<\/script/gi, '<\\/script') + '</script></body>')
+  .replace('</body>', () => '<script>' + js.replace(/<\/script/gi, '<\\/script') + '</script></body>')
 await writeFile('十字路口交通调查.html', output)
 console.log('离线版已生成，可直接打开「十字路口交通调查.html」')
