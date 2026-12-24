@@ -26,7 +26,7 @@ async function toggleFull() {
         </div>
       </RouterLink>
       <div v-if="$route.path === '/' || $route.path === '/analysis'" class="day-switch" role="group" aria-label="调查日期">
-        <button :aria-pressed="!isSunday" :disabled="loadingSunday" title="12 月 11 日 · 周五" @click="isSunday = false">周五</button>
+        <button :aria-pressed="!isSunday" :disabled="loadingSunday" :title="$route.path === '/' ? '周五 · L5 视频轨迹复现' : '12 月 11 日 · 周五'" @click="isSunday = false">周五</button>
         <button :aria-pressed="isSunday" title="12 月 6 日 · 周日" @click="selectSunday" :disabled="loadingSunday">{{ loadingSunday ? '加载中' : sundayError ? '重试周日' : '周日' }}</button>
       </div>
       <nav aria-label="主导航">
@@ -54,6 +54,12 @@ async function toggleFull() {
       <p>选一条示例，点“首次调整”跳到两套方案开始分歧的时刻。暂停后切换“原方案”和“指令方案”，画面保留同一时间与视角。拖动画面旋转，滚轮缩放，点击进口看近景。</p>
       <p>使用本机启动器时，可以输入新的目标。先点“解析”确认来向，再点“执行配时”。每条指令单独试算，结束后回到原控制器。</p>
       <p>第五轮仿真从预热结束后计时。信号和指标来自 SUMO，车辆按逐秒轨迹映射到首页的路口模型。这个页面不使用周五、周日的调查时钟或行人回放。</p>
+    </Dialog>
+    <Dialog v-else-if="help && $route.path === '/' && !isSunday" title="周五视频复现怎么用" @close="help = false">
+      <p>拖动旋转路口，滚轮缩放。点击进口查看该方向的排队和停车时长，点“查看队尾”跟随队尾，按 Esc 返回全景。</p>
+      <p>悬停查看车辆或行人的速度、加速度和位置。点击锁定，选择“跟随视角”放大跟随。按 Esc 或点空白处解除锁定。</p>
+      <p>拖动时间轴或输入项目时间跳转。L5B 从 17:50:10 开始。切换周日会保留当前时刻和倍速。</p>
+      <p>右下角方框按钮切换长引道全景与 R2 三维场景。点击底部“视频复现”查看视频识别、转向补全和信号拟合说明，也可以从那里跳到行人过街片段。首页使用周五 L5 重新识别的数据，成果分析和下载保留原调查版本。</p>
     </Dialog>
     <Dialog v-else-if="help" title="使用说明" @close="help = false">
       <p>

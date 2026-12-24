@@ -32,11 +32,11 @@ function facade(base: string, trim: string, glass: string, glow: string, columns
   return new T.MeshLambertMaterial({ map })
 }
 
-export function campusBuilding() {
+export function campusBuilding(roads = approaches) {
   const campus = new T.Group()
   campus.name = '中山大学'
   // North is -X and east is -Z. The entrance faces the campus footpath.
-  const { dx, dz } = approaches[0]
+  const { dx, dz } = roads[0]
   campus.position.set(-36 - dx, 0, -31.5 - dz)
   campus.scale.setScalar(0.54)
 

@@ -25,7 +25,7 @@ export function isHeavyTruck(type: VehicleType): type is HeavyTruck {
   return type === 'dump' || type === 'boxTruck' || type === 'semi'
 }
 
-function standardVehicle(model: Model, color: string, type: 'bus' | 'van' | 'car') {
+function standardVehicle(model: Model, color: string, type: 'bus' | 'van' | 'car', bodyOnly: boolean) {
   const add = model.add.bind(model)
   const bus = type === 'bus',
     van = type === 'van'
@@ -55,6 +55,7 @@ function standardVehicle(model: Model, color: string, type: 'bus' | 'van' | 'car
   for (const s of [-1, 1]) {
     add(len / 2, 0.78, s * (w / 2 - 0.29), 0.08, 0.27, 0.42, '#ffefb2')
     add(-len / 2, 0.81, s * (w / 2 - 0.29), 0.09, 0.24, 0.42, '#f44632')
+    if (bodyOnly) continue
     for (const along of [-1, 1]) {
       const x = along * (len / 2 - 0.84)
       add(x, 0.426, s * w * 0.465, 0.8, 0.8, 0.24, '#21212a', 0, wheel)
@@ -215,7 +216,7 @@ function tractorTrailer(tractor: Model, paint: string) {
   return body
 }
 
-function truck(model: Model, type: 'dump' | 'boxTruck', paint: string) {
+function truck(model: Model, type: 'dump' | 'boxTruck', paint: string, bodyOnly: boolean) {
   const add = model.add.bind(model)
   const front = vehicleLengths[type] / 2
   const rear = -front
@@ -229,7 +230,7 @@ function truck(model: Model, type: 'dump' | 'boxTruck', paint: string) {
   }
   const positions = [front - 1.08, rear + 1.08, rear + 2.37]
   if (!dump) positions.push(front - 3.36)
-  axles(model, positions, dump ? '#b53633' : undefined)
+  if (!bodyOnly) axles(model, positions, dump ? '#b53633' : undefined)
   for (const s of [-1, 1]) {
     if (!dump) {
       add(-0.14, 0.71, s * 0.99, 2.96, 0.65, 0.36, '#a7b2b5')
@@ -286,11 +287,11 @@ function tricycle(model: Model, paint: string) {
   add(0.64, 1.58, 0, 0.05, 0.11, 0.34, '#343c43')
 }
 
-export function vehicle(color: string, type: VehicleType) {
+export function vehicle(color: string, type: VehicleType, bodyOnly = false) {
   const model = new Model()
   let trailer: T.Mesh | undefined
   if (type === 'semi') trailer = tractorTrailer(model, color)
-  else if (type === 'boxTruck' || type === 'dump') truck(model, type, color)
+  else if (type === 'boxTruck' || type === 'dump') truck(model, type, color, bodyOnly)
   else if (type === 'trike' || type === 'covered') {
     tricycle(model, color)
     if (type === 'covered') {
@@ -315,7 +316,7 @@ export function vehicle(color: string, type: VehicleType) {
     }
     model.add(-0.09, 1.47, 0, 0.28, 0.31, 0.29, '#e8b086')
     model.add(-0.1, 1.59, 0, 0.39, 0.23, 0.38, '#ffbe3b')
-  } else standardVehicle(model, color, type)
+  } else standardVehicle(model, color, type, bodyOnly)
   const car = model.mesh()
   if (trailer) car.add(trailer)
   car.material.clippingPlanes = bounds

@@ -1,11 +1,12 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import assert from 'node:assert/strict'
 import { directions, inHour, round, type Raw, type Observation, type Turn } from '../src/survey/types.ts'
 
 export function readTables(folders: string[]) {
-  const root = process.env.SURVEY_ROOT || join(homedir(), 'Desktop', '交通调查分析结果_v2')
+  const desktop = join(homedir(), 'Desktop', '交通调查分析结果_v2')
+  const root = process.env.SURVEY_ROOT || (existsSync(desktop) ? desktop : 'survey/raw/交通调查分析结果_v2')
   const raw: Record<string, string> = {}
   for (const folder of folders) {
     for (const file of readdirSync(join(root, folder))

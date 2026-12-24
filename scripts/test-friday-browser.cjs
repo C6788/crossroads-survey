@@ -1,0 +1,238 @@
+// Run after npm run build with Playwright and PLAYWRIGHT_EXECUTABLE_PATH.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const { pathToFileURL } = require('node:url')
+
+async function main() {
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ offline: true, viewport: { width: 1462, height: 805 } })
+    page.setDefaultTimeout(15000)
+    const errors = [],
+      remote = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('request', (r) => {
+      if (/^https?:/.test(r.url())) remote.push(r.url())
+    })
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text().slice(0, 200))
+    })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const clock = page.getByLabel('跳转调查时间')
+    const speed = page.getByLabel('回放倍速')
+    const seek = async (t) => {
+      await page.getByLabel('调查时间轴').fill(String(t))
+      await settle()
+    }
+    const settle = () =>
+      page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      )
+    const checkScene = async (name) => {
+      await page.locator('main[data-scene="' + name + '"][data-replay-ready=true]').waitFor()
+      await settle()
+      const dimensions = await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => {
+              const active = Array.from(document.querySelectorAll('main canvas')).filter(
+                (el) => el.clientWidth,
+              )
+              const c = active[0],
+                gl = c?.getContext('webgl2')
+              const sample = document.createElement('canvas')
+              sample.width = 80
+              sample.height = 60
+              const ctx = sample.getContext('2d')
+              if (c) ctx.drawImage(c, 0, 0, 80, 60)
+              const rgba = ctx.getImageData(0, 0, 80, 60).data
+              const painted = rgba.filter((v, i) => i % 4 === 3 && v > 32).length
+              resolve({
+                renderers: active.length,
+                webgl: !!gl && !gl.isContextLost(),
+                width: c?.width,
+                height: c?.height,
+                painted,
+              })
+            }),
+          ),
+      )
+      assert.equal(dimensions.renderers, 1)
+      assert.ok(
+        dimensions.webgl &&
+          dimensions.width >= page.viewportSize().width &&
+          dimensions.height > 200 &&
+          dimensions.painted > 80,
+        name + ' ' + JSON.stringify(dimensions),
+      )
+    }
+    await page.goto(pathToFileURL('十字路口交通调查.html').href + '#/?t=2112')
+    await checkScene('classic')
+    assert.equal(await page.locator('.controls button').count(), 4)
+    assert.equal(await page.locator('.pin').count(), 4)
+    assert.equal(await clock.inputValue(), '17:35:12')
+    const live = page.locator('.widget.live')
+    const dimensions = await live.boundingBox()
+    assert.ok(dimensions.x < 80 && dimensions.y > 300)
+    await speed.selectOption('5')
+    await live.click()
+    const stats = page.locator('.friday-stats')
+    assert.match(await stats.innerText(), /63 辆 · 11 人/)
+    await button('西进口排队').click()
+    const west = await stats.innerText()
+    assert.match(west, /526\s*辆/)
+    assert.match(west, /87\.8 m/)
+    assert.match(west, /157\.69 m/)
+    await button('查看队尾').click()
+    await page.locator('.tail').filter({ hasText: '87.8 m' }).waitFor()
+    await button('切换至 R2 三维场景').click()
+    await checkScene('r2')
+    assert.equal(await stats.innerText(), west)
+    assert.equal(await speed.inputValue(), '5')
+    assert.equal(await clock.inputValue(), '17:35:12')
+    await button('返回全景').click()
+    await button('切换至原版长引道').click()
+    await checkScene('classic')
+    for (const [t, label] of [
+      [0, '西进口 · 绿灯 5 s'],
+      [4.7, '西进口 · 黄灯 3 s'],
+      [7.7, '全红 2 s'],
+      [9.7, '东进口 · 绿灯 47 s'],
+      [56.7, '东进口 · 黄灯 3 s'],
+      [3008, '西进口 · 绿灯 2 s'],
+      [3010, '南进口 · 绿灯 17 s'],
+    ]) {
+      await seek(t)
+      assert.ok((await page.locator('.phase-info strong').innerText()).includes(label), label)
+    }
+    await page.getByTitle('17:50:10 · 切换到 L5B').click()
+    assert.equal(await clock.inputValue(), '17:50:10')
+    await page.locator('.friday-info').click()
+    const info = page.getByRole('dialog')
+    const details = page.getByLabel('人车实时信息')
+    assert.ok(!(await info.innerText()).includes('SUMO'))
+    await info.getByText('看行人过街', { exact: false }).click()
+    await button('暂停车流').click()
+    assert.match(await clock.inputValue(), /^17:01:0[5-9]$/)
+    assert.equal(await speed.inputValue(), '1')
+    await seek(69.8)
+    assert.equal(await details.getAttribute('data-id'), 'L5A-P000153')
+    const walker = await details.innerText()
+    assert.match(walker, /东侧横道/)
+    assert.match(walker, /1\.5[0-9]/)
+    assert.match(walker, /行进方位/)
+    assert.match(walker, /加速度/)
+    assert.match(walker, /北向 Y/)
+    await button('切换至 R2 三维场景').click()
+    await checkScene('r2')
+    assert.equal(await details.innerText(), walker)
+    await button('取消跟随').click()
+    await button('关闭人车详情').click()
+    await button('切换至原版长引道').click()
+    await page.locator('.friday-info').click()
+    await info.getByText('看车辆左转', { exact: false }).click()
+    await seek(30)
+    await details.waitFor()
+    assert.equal(await details.getAttribute('data-id'), 'L5A-V000007')
+    const vehicle = await details.innerText()
+    assert.match(vehicle, /前轮转角估计/)
+    assert.match(vehicle, /左 [1-9]/)
+    assert.match(vehicle, /速度变化/)
+    await seek(32)
+    assert.notEqual(await details.innerText(), vehicle)
+    await seek(30)
+    assert.equal(await details.innerText(), vehicle)
+    await page.keyboard.press('Escape')
+    await details.waitFor({ state: 'hidden' })
+    // A real pointer on an actual rendered car, independent of the examples.
+    await seek(4)
+    await page.waitForTimeout(850)
+    let hit
+    for (const [x, y] of [
+      [713, 489],
+      [721, 496],
+      [787, 443],
+      [826, 392],
+      [806, 411],
+      [843, 370],
+    ]) {
+      await page.mouse.move(x, y)
+      await settle()
+      if (await details.isVisible()) {
+        hit = [x, y]
+        break
+      }
+    }
+    assert.ok(hit, 'no hit at a rendered car')
+    const hovered = await details.getAttribute('data-id')
+    assert.match(hovered, /^L5A-V/)
+    await page.mouse.click(...hit)
+    await button('跟随视角').click()
+    assert.equal(await details.getAttribute('data-id'), hovered)
+    await button('取消跟随').click()
+    await page.mouse.click(180, 200)
+    await details.waitFor({ state: 'hidden' })
+    await page.mouse.move(170, 200)
+    await page.mouse.down()
+    await page.mouse.move(590, 220, { steps: 10 })
+    await page.mouse.up()
+    await settle()
+    assert.equal(await details.count(), 0)
+    await button('恢复视角').click()
+    await seek(3600)
+    assert.equal(await clock.inputValue(), '18:00:00')
+    await live.click()
+    assert.match(await stats.innerText(), /3436\s*辆/)
+    assert.match(await stats.innerText(), /3419\s*辆/)
+    await button('返回全景').click()
+    await button('周日').click()
+    await checkScene('sunday')
+    assert.equal(await clock.inputValue(), '18:00:00')
+    await button('周五').click()
+    await checkScene('classic')
+    await page.getByTitle('从头播放').click()
+    await page.waitForFunction(() => Number(document.querySelector('input[type=range]').value) >= 0.5)
+    await button('暂停车流').click()
+    await seek(2775)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('.friday-info').click()
+    await info.getByText('看行人过街', { exact: false }).click()
+    await seek(69.8)
+    assert.ok(await details.isVisible())
+    assert.ok(
+      await details.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth,
+      ),
+    )
+    await button('关闭人车详情').click()
+    await seek(2775)
+    await checkScene('classic')
+    await button('切换至 R2 三维场景').click()
+    await checkScene('r2')
+    await live.click()
+    assert.match(await stats.innerText(), /49 辆 · 5 人/)
+    await button('西进口排队').click()
+    assert.match(await stats.innerText(), /65\.0 m/)
+    await button('查看队尾').click()
+    await page.keyboard.press('Escape')
+    await button('切换至原版长引道').click()
+    await checkScene('classic')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.getByRole('link', { name: '成果分析' }).click()
+    await page.locator('.analysis').waitFor()
+    await page.getByRole('link', { name: '首页', exact: true }).click()
+    await checkScene('classic')
+    assert.equal(await clock.inputValue(), '17:46:15')
+    assert.deepEqual(errors, [])
+    assert.deepEqual(remote, [])
+    console.log(
+      '本地 file:// 离线 WebGL 2 核验通过，原版 / R2 实际绘制、灯色、排队、悬停与锁定、人车跟随、拖动、跨日切换、移动端与分析页返回均正常。',
+    )
+  } finally {
+    await browser.close()
+  }
+}
+main().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

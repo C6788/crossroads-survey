@@ -1556,6 +1556,8 @@ function createSceneRenderer(options) {
   }
 
   return {
+    scene,
+    renderer,
     canvas,
     camera,
     cam,

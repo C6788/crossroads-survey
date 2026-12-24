@@ -42,10 +42,10 @@ export class Model {
   }
 }
 
-export function scenery() {
+export function scenery(roads = approaches) {
   const model = new Model()
   // Keep the campus and each island together as the two road axes widen.
-  const { dx, dz } = approaches[0]
+  const { dx, dz } = roads[0]
   const add = (...args: Parameters<Model['add']>) => {
     args[0] += Math.sign(args[0]) * dx
     args[2] += Math.sign(args[2]) * dz
@@ -141,7 +141,7 @@ export function scenery() {
     const cos = Math.round(Math.cos((Math.PI * i) / 2)),
       sin = Math.round(Math.sin((Math.PI * i) / 2))
     const local = (x: number, z: number) => [x * cos - z * sin, x * sin + z * cos] as const
-    const road = approaches[i]
+    const road = roads[i]
     for (let s = road.stop + 2; s < edge - 1; s += 1.65) {
       const [mx, mz] = local(-s, road.medianCenter)
       model.add(mx, 0.36, mz, 1.85, 0.9, 1.85, greens[Math.floor(s) % 4], s, crown)
@@ -250,10 +250,10 @@ export function pedestrian(color: string) {
     }
     ball.position.set(0, height - jump, z)
   }
-  function stride(distance: number) {
+  function stride(distance: number, effort = 1) {
     if (folded) folded.visible = false
     if (ball) ball.visible = false
-    const swing = Math.sin((distance * Math.PI) / 0.77)
+    const swing = Math.sin((distance * Math.PI) / 0.77) * effort
     person.position.y = -0.035 * swing ** 2
     for (const { foot, hand, side } of limbs) {
       foot.visible = true

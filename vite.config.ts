@@ -2,22 +2,41 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { readFileSync } from 'node:fs'
 
+import { loadFridayReplay } from './scripts/friday-parts'
 import { splitReplay } from './scripts/replay-parts'
 
 export default defineConfig(({ mode, command }) => {
   const files = new Map<string, string>()
-  let firstDay: ReturnType<typeof splitReplay>['stream'] | undefined
+  const friday = loadFridayReplay(mode !== 'offline' && command === 'build' ? files : undefined)
+  const firstDay = friday.stream
   const load = (name: string) => {
     const raw = readFileSync('public/data/' + name + '.json', 'utf8')
+    if (name === 'survey') {
+      // Retain the original measurements, CSVs and analysis. The old fitted
+      // Friday animation no longer needs a second set of playback chunks.
+      const survey = JSON.parse(raw)
+      const archives = mode === 'offline' || command !== 'build'
+      return JSON.stringify(JSON.stringify({
+        ...survey, trips: [], people: [], snapshots: [], yields: [],
+        raw: archives ? survey.raw : {},
+      }))
+    }
     if (mode === 'offline' || command !== 'build') return JSON.stringify(raw)
     const result = splitReplay(JSON.parse(raw), files)
-    if (name === 'survey') firstDay = result.stream
     return JSON.stringify(JSON.stringify(result))
   }
   return {
     base: './',
     plugins: [vue(), {
       name: 'replay-parts',
+      // Keep the multi-megabyte replay out of esbuild's per-module define map.
+      resolveId(id) {
+        if (id === 'virtual:friday-replay') return '\0' + id
+      },
+      load(id) {
+        if (id === '\0virtual:friday-replay')
+          return 'export default ' + JSON.stringify(JSON.stringify(friday))
+      },
       // Start the selected interval alongside Vue/Three, even on a timestamp link.
       transformIndexHtml() {
         if (!firstDay) return

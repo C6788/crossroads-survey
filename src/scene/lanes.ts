@@ -31,6 +31,8 @@ const sections = bearings.map((direction, i) => {
     straight,
     laneWidth,
     throughStart,
+    outboundStart: throughStart,
+    medianWidth,
     inboundStart,
     medianCenter,
     halfWidth,

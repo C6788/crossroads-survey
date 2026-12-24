@@ -1,0 +1,211 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { ArrowRight, LocateFixed, X } from 'lucide-vue-next'
+import { clock, names, type Direction } from '../survey/types'
+import { friday } from './source'
+import { bodies, turns, type Frame, type Motor } from './replay'
+
+const props = defineProps<{
+  time: number
+  selected: Direction | null
+  frame: Frame
+  countdown: string
+}>()
+defineEmits<{ close: []; follow: []; info: []; select: [dir: Direction] }>()
+const cars = friday.agents.filter((a): a is Motor => a.body !== 'walk')
+const incoming = computed(() => cars.filter((a) => !props.selected || a.arm === props.selected))
+const seen = computed(() => incoming.value.filter((a) => a.gate !== null && a.gate <= props.time))
+const recent = computed(() => seen.value.filter((a) => a.gate !== null && a.gate > props.time - 60).length)
+const released = computed(() => incoming.value.filter((a) => a.release !== null && a.release <= props.time))
+const delay = computed(() => released.value.reduce((s, a) => s + a.stopped, 0) / released.value.length)
+const queues = computed(() => props.frame.queues.filter((q) => !props.selected || props.selected === q.dir))
+const scale = computed(() => Math.max(50, ...queues.value.map((q) => Math.ceil(q.m / 50) * 50)))
+const distribution = computed(() =>
+  Object.entries(bodies).map(([body, name]) => ({
+    name,
+    n: seen.value.filter((a) => a.body === body).length,
+  })),
+)
+const byTurn = computed(() =>
+  Object.entries(turns).map(([turn, name]) => ({
+    name,
+    n: seen.value.filter((a) => a.turn === turn).length,
+  })),
+)
+const lanes = {
+  E: '7 条主进口道 · 1 条独立右转道',
+  W: '5 条主进口道 · 1 条独立右转道',
+  N: '4 条主进口道 · 1 条独立右转道',
+  S: '5 条主进口道 · 1 条独立右转道',
+}
+</script>
+
+<template>
+  <div class="friday-stats">
+    <div class="heading">
+      <h2>{{ selected ? names[selected] : '全路口' }} · {{ clock(time) }}</h2>
+      <button class="icon-btn" aria-label="返回全景" @click="$emit('close')"><X /></button>
+    </div>
+    <div v-if="selected" class="subline">{{ lanes[selected] }}<br />主路拟合信号 · {{ countdown }}</div>
+    <h3>视频识别 · 上游断面</h3>
+    <div class="metrics">
+      <div>
+        累计过线<strong>{{ seen.length }} <small>辆</small></strong>
+      </div>
+      <div>
+        近 60 秒<strong>{{ recent }} <small>辆</small></strong>
+      </div>
+    </div>
+    <div class="heading">
+      <h3>视频排队估计</h3>
+      <button v-if="selected" class="link" :disabled="!queues[0]?.n" @click="$emit('follow')">
+        <LocateFixed :size="15" />查看队尾
+      </button>
+    </div>
+    <button
+      v-for="q in queues"
+      :key="q.dir"
+      class="row"
+      :aria-label="names[q.dir] + '排队'"
+      @click="$emit('select', q.dir)"
+    >
+      <span>{{ names[q.dir] }}</span><span>{{ q.n }} 辆</span><b>{{ q.m.toFixed(1) }} m</b>
+      <i><em :style="{ width: (q.m / scale) * 100 + '%' }" /></i>
+    </button>
+    <div class="axis">
+      <span>0 m</span><span>{{ scale / 2 }} m</span><span>{{ scale }} m</span>
+    </div>
+    <p>按视频范围内低于 0.5 m/s 的车辆估算，量至最远车尾。超出镜头的队列未计入。</p>
+    <div class="pair">
+      累计过停止线或让行线 <b>{{ released.length }} 辆</b>
+    </div>
+    <div class="pair">
+      过线车辆可见平均停车时长 <b>{{ released.length ? delay.toFixed(1) + ' s' : '—' }}</b>
+    </div>
+    <div v-if="!selected" class="pair">
+      当前可见轨迹 <b>{{ frame.cars }} 辆 · {{ frame.people }} 人</b>
+    </div>
+    <p>上游与路口分别计数。片头已在队列中的车可能只拍到过线，片尾也可能只拍到驶入。</p>
+    <h3>车型与转向 · 含补全</h3>
+    <div class="distributions">
+      <div v-for="item in [...distribution, ...byTurn]" :key="item.name" class="pair">
+        {{ item.name }}<b>{{ item.n }}</b>
+      </div>
+    </div>
+    <p>
+      累计过线中，{{ seen.filter((v) => v.filled && v.src === 'B').length }} 辆由轨迹或车道补判转向，{{
+        seen.filter((v) => v.src === 'C').length
+      }}
+      辆按统计分配。
+    </p>
+    <slot />
+    <button class="explain" @click="$emit('info')">周五视频轨迹说明 <ArrowRight :size="16" /></button>
+  </div>
+</template>
+
+<style scoped>
+.friday-stats {
+  font-variant-numeric: tabular-nums;
+  color: #272a2f;
+}
+h2 {
+  font-size: 1.27em;
+}
+h3 {
+  margin: 1em 0 0.5em;
+  font-size: 1.01em;
+}
+.subline,
+p,
+.axis {
+  font-size: 0.88em;
+  line-height: 1.55;
+  color: #60656e;
+}
+p {
+  margin: 0.6em 0;
+}
+.heading .link,
+.explain {
+  display: flex;
+  align-items: center;
+  gap: 0.32em;
+  color: #0879c6;
+  font-weight: 600;
+}
+.heading .link:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.metrics,
+.distributions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4em 1em;
+}
+.metrics > div {
+  border-radius: 12px;
+  background: #edf8ff;
+  color: #3675a3;
+  padding: 0.76em 1em;
+}
+.metrics > div + div {
+  background: #fff6dd;
+  color: #976821;
+}
+strong {
+  display: block;
+  font-size: 1.8em;
+}
+small {
+  font-size: 0.55em;
+}
+.row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.25em;
+  text-align: right;
+  margin: 0.75em 0;
+}
+.row span:first-child {
+  text-align: left;
+}
+.row:hover {
+  color: #0879c6;
+}
+.row i {
+  display: block;
+  grid-column: 1/-1;
+  background: #edf0f1;
+  height: 5px;
+  border-radius: 6px;
+}
+.row em {
+  display: block;
+  background: #69b37b;
+  height: 100%;
+  border-radius: 6px;
+}
+.axis,
+.pair {
+  display: flex;
+  justify-content: space-between;
+}
+.pair {
+  margin-top: 0.3em;
+  font-size: 0.95em;
+}
+.distributions .pair {
+  border-bottom: 1px solid #edf1f0;
+  padding-bottom: 0.35em;
+}
+.explain {
+  padding: 0.75em 1em;
+  background: #edf8ff;
+  width: 100%;
+  justify-content: center;
+  border-radius: 10px;
+  margin-top: 1em;
+}
+</style>

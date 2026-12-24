@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, shallowRef, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
+import { ref, computed, watch, shallowRef, nextTick, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Plus,
@@ -14,6 +14,12 @@ import {
   Scan,
   SkipBack,
 } from 'lucide-vue-next'
+import { friday } from '../friday/source'
+import { createClassicStage, createFridayStage } from '../friday/scene'
+import { signalAt, nextGreen, type Frame, type Visible } from '../friday/replay'
+import Inspector from '../friday/Inspector.vue'
+import FridayInfo from '../friday/FridayInfo.vue'
+import FridayStats from '../friday/FridayStats.vue'
 import SundayInfo from '../components/SundayInfo.vue'
 import { homeReplay as survey, isSunday, sundayReplay } from '../survey/homeReplay'
 import { createBuffer } from '../survey/buffer'
@@ -32,9 +38,58 @@ import {
   inHour,
   type Direction,
 } from '../survey'
-import { plans } from '../survey/signals'
 import { queueAt, stoppedSeconds } from '../survey/motion'
-const canvas = ref<HTMLCanvasElement>(),
+const useR2 = ref(false)
+const locked = ref<number | null>(null)
+const following = ref(false)
+const inspected = shallowRef<Visible>()
+const inspectTime = ref(0)
+const opposite = ref(false)
+let cursor: { x: number; y: number } | null = null
+let press: { x: number; y: number; id: number | null } | undefined
+let latest: Frame | undefined
+function clearInspection() {
+  cursor = null
+  locked.value = null
+  following.value = false
+  inspected.value = undefined
+  press = undefined
+}
+function stopHover() {
+  cursor = null
+}
+function pickAt(x: number, y: number, touch = false) {
+  if (!latest || isSunday.value || waiting.value) return null
+  return fridayStage?.hit(latest, x, y, touch) ?? null
+}
+function finishPress(e: PointerEvent) {
+  if (!press || isSunday.value) return
+  const start = press
+  press = undefined
+  if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) return
+  clearInspection()
+  locked.value = start.id
+}
+function videoFrame(time: number, dt: number, data: typeof friday) {
+  const chosen = locked.value ?? (cursor && !infoOpen.value ? pickAt(cursor.x, cursor.y) : null)
+  const frame = fridayStage?.draw(time, dt, data, { index: chosen, follow: following.value })
+  latest = frame
+  const item = chosen === null ? undefined : frame?.visible.find((v) => v.index === chosen)
+  if (!item && locked.value !== null) clearInspection()
+  // Update the graph at the video's cadence, but always show the exact paused frame.
+  const refresh = painted < 0 || Math.abs(time - inspectTime.value) >= 0.08 ||
+    (!playing.value && time !== inspectTime.value)
+  if (item?.index !== inspected.value?.index || (item && refresh)) {
+    inspectTime.value = time
+    inspected.value = item
+  }
+  opposite.value = locked.value === null && (!!visible.value || (!!cursor && cursor.x > window.innerWidth * 0.66))
+  return frame
+}
+const classicCanvas = ref<HTMLCanvasElement>(),
+  fridayHost = ref<HTMLElement>(),
+  fridayFrame = shallowRef<Frame>(),
+  canvas = ref<HTMLCanvasElement>(),
   labels = ref<HTMLElement>(),
   tail = ref<HTMLElement>()
 const playing = ref(true),
@@ -42,13 +97,15 @@ const playing = ref(true),
   now = ref(0),
   live = ref(false),
   unavailable = ref(false)
-const buffer = createBuffer(survey)
+const buffer = createBuffer(computed(() => sundayReplay.value ?? friday))
 const { waiting, failed, buffered } = buffer
 const selected = ref<Direction | null>(null)
 const yielding = computed(() =>
   survey.value.yields.find((e) => e.walkers.length && e.start <= now.value && e.end > now.value),
 )
-const phase = computed(() => signal(survey.value, now.value))
+const sundayPhase = computed(() => signal(survey.value, now.value))
+const fridayPhase = computed(() => signalAt(friday, now.value))
+const phase = computed(() => isSunday.value ? sundayPhase.value : fridayPhase.value)
 const status = shallowRef(queueAt([], 0))
 const visible = computed(() => selected.value || live.value)
 const obs = computed(() =>
@@ -103,32 +160,58 @@ const countdown = computed(() => {
   const p = phase.value,
     d = selected.value
   if ((d && d !== p.w.direction) || (p.light === 'red' && d)) {
-    const n = waitFor(survey.value, d!, now.value)
+    const n = isSunday.value ? waitFor(survey.value, d!, now.value) : nextGreen(friday, now.value, d!)
     return '红灯' + (Number.isFinite(n) ? ' ' + Math.ceil(n) + ' s' : '')
   }
   return lightNames[p.light] + ' ' + p.left + ' s'
 })
 const route = useRoute(),
   router = useRouter()
-let stage: ReturnType<typeof createStage> | undefined, observer: ResizeObserver | undefined
+let sundayStage: ReturnType<typeof createStage> | undefined
+let r2Stage: ReturnType<typeof createFridayStage> | undefined
+let classicStage: ReturnType<typeof createClassicStage> | undefined
+let fridayStage: typeof r2Stage | typeof classicStage
+let stage: typeof sundayStage | typeof fridayStage
+let observer: ResizeObserver | undefined
 let raf = 0,
   previous = 0,
   elapsed = 0,
   lastX = 0,
   painted = -1
-watch(isSunday, () => {
-  painted = -1
+watch([isSunday, useR2], async ([sunday], [wasSunday]) => {
+  if (sunday !== wasSunday) {
+    buffer.cancel()
+    clearInspection()
+    latest = undefined
+  }
+  cursor = null
   infoOpen.value = false
+  painted = -1
+  // Size a WebGL canvas only after Vue has applied v-show to the new host.
+  await nextTick()
+  activateStage()
   previous = performance.now()
 })
 function seek(t: number) {
   if (!Number.isFinite(t)) return
   playing.value = false
+  painted = -1
   now.value = elapsed = Math.min(3600, Math.max(0, t))
 }
 function jumpToBlock(t: number) {
   infoOpen.value = false
   seek(t)
+}
+function example(id: string, t: number) {
+  jumpToBlock(t)
+  select(null)
+  const index = friday.agents.findIndex((a) => a.id === id && a.start <= t && t < a.end)
+  if (index >= 0) {
+    locked.value = index
+    following.value = true
+  }
+  playing.value = true
+  speed.value = 1
 }
 function setClock(e: Event) {
   const f = e.target as HTMLInputElement
@@ -162,27 +245,33 @@ function frame(stamp: number) {
     raf = requestAnimationFrame(frame)
     return
   }
-  const next = stage?.draw(elapsed, Math.min(0.12, dt), data)
-  if (
-    visible.value
-      ? Math.abs(elapsed - painted) >= 0.2
-      : Math.floor(elapsed) !== Math.floor(painted) || painted < 0
-  ) {
+  const delta = Math.min(0.12, dt)
+  const snapshot = 'agents' in data ? videoFrame(elapsed, delta, data) : undefined
+  const next = 'agents' in data ? snapshot?.queues : sundayStage?.draw(elapsed, delta, data)
+  const ticks = isSunday.value ? 1 : 2
+  if (Math.floor(elapsed * ticks) !== Math.floor(painted * ticks) ||
+      (visible.value && Math.abs(elapsed - painted) >= 0.2) ||
+      (!playing.value && painted !== elapsed)) {
     now.value = painted = elapsed
     if (next) status.value = next
-  } else if (!playing.value && next && painted !== elapsed) {
-    now.value = painted = elapsed
-    status.value = next
+    if (snapshot) fridayFrame.value = snapshot
   }
   raf = requestAnimationFrame(frame)
 }
 function select(dir: Direction | null) {
+  clearInspection()
   selected.value = dir
   live.value = false
   stage?.select(dir)
 }
 function keyboard(e: KeyboardEvent) {
-  if (document.querySelector('dialog[open]') || /INPUT|SELECT/.test((e.target as HTMLElement).tagName)) return
+  if (document.querySelector('dialog[open]')) return
+  // The timeline keeps focus after a seek. Escape must still release a lock.
+  if (e.key === 'Escape' && !isSunday.value && (inspected.value || locked.value !== null)) {
+    clearInspection()
+    return
+  }
+  if (/INPUT|SELECT/.test((e.target as HTMLElement).tagName)) return
   if (e.key === 'Escape') select(null)
   if (e.key === 'ArrowLeft') stage?.turn(-0.25)
   if (e.key === 'ArrowRight') stage?.turn(0.25)
@@ -191,25 +280,53 @@ function keyboard(e: KeyboardEvent) {
 }
 function startDrag(e: PointerEvent) {
   if (e.button !== 0) return
-  canvas.value?.setPointerCapture(e.pointerId)
+  const host = e.currentTarget as HTMLElement
+  if (!isSunday.value) {
+    cursor = null
+    press = { x: e.clientX, y: e.clientY, id: pickAt(e.clientX, e.clientY, e.pointerType === 'touch') }
+  }
+  host.setPointerCapture(e.pointerId)
   lastX = e.clientX
 }
 function drag(e: PointerEvent) {
-  if (!canvas.value?.hasPointerCapture(e.pointerId)) return
+  if (!(e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+    if (!isSunday.value && e.pointerType !== 'touch' && locked.value === null) {
+      cursor = { x: e.clientX, y: e.clientY }
+    }
+    return
+  }
+  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 6) return
+  press = undefined
   stage?.turn((lastX - e.clientX) * 0.008)
   lastX = e.clientX
 }
-onMounted(() => {
-  const el = canvas.value!
-  if (!el.getContext('webgl2', { antialias: true, alpha: true, powerPreference: 'high-performance' })) {
+function activateStage() {
+  const host = isSunday.value ? canvas.value : useR2.value ? fridayHost.value : classicCanvas.value
+  if (!host?.clientWidth || !labels.value || !tail.value) return
+  const pins = Array.from(labels.value.children) as HTMLElement[]
+  try {
+    if (isSunday.value) {
+      sundayStage ??= createStage(canvas.value!, pins, tail.value)
+      stage = sundayStage
+    } else {
+      if (useR2.value) fridayStage = r2Stage ??= createFridayStage(fridayHost.value!, pins, tail.value, friday)
+      else fridayStage = classicStage ??= createClassicStage(classicCanvas.value!, pins, tail.value, friday)
+      stage = fridayStage
+    }
+    stage.resize()
+    stage.select(selected.value)
+    unavailable.value = false
+    painted = -1
+  } catch (error) {
+    console.error(error)
     unavailable.value = true
-    return
   }
-  stage = createStage(el, Array.from(labels.value!.children) as HTMLElement[], tail.value!)
+}
+onMounted(() => {
   observer = new ResizeObserver(() => {
-    if (el.clientWidth) stage?.resize()
+    if (canvas.value?.parentElement?.clientWidth) stage?.resize()
   })
-  observer.observe(el)
+  observer.observe(canvas.value!.parentElement!)
 })
 onActivated(() => {
   if (route.query.t != null) {
@@ -217,6 +334,7 @@ onActivated(() => {
     seek(Number(route.query.t))
     router.replace({ path: '/' })
   }
+  activateStage()
   window.addEventListener('keydown', keyboard)
   previous = performance.now()
   frame(previous)
@@ -226,20 +344,51 @@ onDeactivated(() => {
   cancelAnimationFrame(raf)
   window.removeEventListener('keydown', keyboard)
   select(null)
-  stage?.clearBlur()
+  sundayStage?.clearBlur()
+  classicStage?.clearBlur()
 })
 onBeforeUnmount(() => {
   observer?.disconnect()
-  stage?.dispose()
+  sundayStage?.dispose()
+  r2Stage?.dispose()
+  classicStage?.dispose()
 })
 </script>
 <template>
-  <main class="home" :aria-busy="waiting" :data-replay-ready="!waiting && !unavailable">
+  <main class="home" :data-scene="isSunday ? 'sunday' : useR2 ? 'r2' : 'classic'" :aria-busy="waiting" :data-replay-ready="!waiting && !unavailable">
     <div v-if="waiting && !unavailable" class="buffer-message card" role="status">
       <button v-if="failed" @click="buffer.retry">加载失败，点击重试</button>
       <span v-else>正在缓冲 {{ clock(now) }} 的回放…</span>
     </div>
     <canvas
+      v-show="!isSunday && !useR2"
+      ref="classicCanvas"
+      class="classic-map"
+      :class="{ pending: waiting }"
+      aria-label="周五视频轨迹全景，拖动旋转，滚轮缩放，点击车辆或行人查看详情"
+      @pointerdown="startDrag"
+      @pointermove="drag"
+      @pointerup="finishPress"
+      @pointerleave="stopHover"
+      @pointercancel="press = undefined"
+      :style="{ cursor: inspected && locked === null ? 'pointer' : undefined }"
+      @wheel.prevent="stage?.zoom(Math.exp(Math.max(-0.5, Math.min(0.5, -$event.deltaY * 0.002))))"
+    ></canvas>
+    <div
+      v-show="!isSunday && useR2"
+      class="friday-host"
+      ref="fridayHost"
+      :class="{ pending: waiting }"
+      @pointerdown="startDrag"
+      @pointermove="drag"
+      @pointerup="finishPress"
+      @pointerleave="stopHover"
+      @pointercancel="press = undefined"
+      :style="{ cursor: inspected && locked === null ? 'pointer' : undefined }"
+      @wheel.prevent="stage?.zoom(Math.exp(Math.max(-0.5, Math.min(0.5, -$event.deltaY * 0.002))))"
+    ></div>
+    <canvas
+      v-show="isSunday"
       :class="{ pending: waiting }"
       ref="canvas"
       aria-label="三维交通回放，拖动旋转，滚轮缩放"
@@ -252,6 +401,17 @@ onBeforeUnmount(() => {
         >查看成果分析</RouterLink
       >
     </div>
+    <Inspector
+      v-if="!isSunday && inspected && !waiting && !unavailable && !infoOpen"
+      :item="inspected"
+      :time="inspectTime"
+      :locked="locked !== null"
+      :following="following"
+      :opposite="opposite"
+      @follow="following = !following"
+      @close="clearInspection"
+    />
+    <FridayInfo v-if="infoOpen && !isSunday" @close="infoOpen = false" @example="example" />
     <SundayInfo
       v-if="infoOpen && sundayReplay"
       :data="sundayReplay"
@@ -259,7 +419,7 @@ onBeforeUnmount(() => {
       @jump="jumpToBlock"
     />
     <div v-show="!waiting" ref="tail" class="tail" hidden></div>
-    <div ref="labels" v-show="!visible && !unavailable && !waiting">
+    <div ref="labels" v-show="!visible && !unavailable && !waiting && !following">
       <button
         v-for="dir in bearings"
         :key="dir"
@@ -272,16 +432,37 @@ onBeforeUnmount(() => {
     </div>
     <template v-if="!unavailable">
       <template v-if="!visible">
-        <button class="widget live" @click="live = true">
+        <button v-show="locked === null" class="widget live" @click="live = true">
           <ChartNoAxesColumn class="small-icon" />实时数据统计
           <div class="bars">
-            <i v-for="q in status" :key="q.dir" :style="{ height: Math.max(6, q.m / 2) + '%' }"></i>
+            <i v-for="q in status" :key="q.dir" :style="{ height: Math.min(100, Math.max(6, q.m / 2)) + '%' }"></i>
           </div>
         </button>
         <button v-if="isSunday" class="widget methods-link" @click="infoOpen = true">
           <BookOpen class="small-icon" />周日拟合说明
         </button>
       </template>
+      <aside v-else-if="!isSunday" v-show="!waiting && locked === null" class="detail card">
+        <FridayStats
+          v-if="fridayFrame"
+          :time="now"
+          :frame="fridayFrame"
+          :selected="selected"
+          :countdown="countdown"
+          @close="select(null)"
+          @select="select"
+          @follow="stage?.queueView()"
+          @info="infoOpen = true"
+        >
+          <p v-if="selected && reference">
+            原调查人工排队记录 · 第 {{ reference.index }} 周期
+            {{ reference.time == null ? '（时刻推算）' : clock(reference.time) }} · {{ reference.max }} m
+          </p>
+          <p v-if="sample.length">
+            原调查人工平均延误 · {{ sample.length }} 辆 · {{ fmt(mean(sample.map((v) => v.delay))) }} s
+          </p>
+        </FridayStats>
+      </aside>
       <aside v-else v-show="!waiting" class="detail card">
         <div class="heading">
           <h2>{{ selected ? names[selected] : '全路口' }} · {{ clock(now) }}</h2>
@@ -326,9 +507,6 @@ onBeforeUnmount(() => {
           <span>模拟平均停车延误 · 已过线</span>
           <b>{{ Number.isFinite(stopDelay) ? fmt(stopDelay, 1) + ' s' : '暂无过线车辆' }}</b>
         </div>
-        <p v-if="!isSunday && selected === 'S'">
-          南进口直行与左转命中 66/100。南侧行人灯已按复核方向显示，行人等车辆驶离后再过街。
-        </p>
         <p v-if="selected && reference">
           人工记录 · 第 {{ reference.index }} 周期
           {{ reference.time == null ? '（时刻推算）' : clock(reference.time) }} · {{ reference.max }} m
@@ -336,16 +514,12 @@ onBeforeUnmount(() => {
         <p v-if="current">
           模拟直行 / 左转 / 右转 · {{ current.byTurn.map((n) => fmt(n, 1)).join(' / ') }} m
         </p>
-        <h3>{{ isSunday ? '视频调查样本 · 不含推算' : '已完成调查样本' }}</h3>
+        <h3>视频调查样本 · 不含推算</h3>
         <div class="pair">
           <span>区间车速 · {{ stats.n }} 辆</span><b>{{ fmt(stats.speed) }} km/h</b>
         </div>
         <div class="pair">
           <span>视频平均延误</span><b>{{ fmt(stats.delay) }} s</b>
-        </div>
-        <div v-if="!isSunday" class="pair">
-          <span>人工平均延误 · {{ sample.length }} 辆</span
-          ><b>{{ fmt(mean(sample.map((v) => v.delay))) }} s</b>
         </div>
         <h3>车型组成</h3>
         <div class="fleet">
@@ -384,14 +558,12 @@ onBeforeUnmount(() => {
                   ? names[yielding.dir][0] + '侧礼让'
                   : !block
                     ? '模拟配时'
-                    : survey.segments[phase.w.segment].cycle + ' s'
+                    : survey.segments[sundayPhase.w.segment].cycle + ' s'
               }}
             </span>
-            <span v-else-if="yielding">{{ names[yielding.dir][0] }}侧右转礼让 · 模拟</span>
-            <span v-else
-              >{{ plans[survey.segments[phase.w.segment].plan].name }}推算 ·
-              {{ survey.segments[phase.w.segment].cycle + ' s' }}</span
-            >
+            <button v-else class="friday-info" title="周五视频轨迹说明" @click="infoOpen = true">
+              {{ useR2 ? 'R2' : now >= 3010 ? 'L5B' : 'L5A' }} · 视频复现
+            </button>
           </div>
         </div>
         <input
@@ -433,8 +605,8 @@ onBeforeUnmount(() => {
           <button
             v-else
             title="17:50:10 · 切换到 L5B"
-            :style="{ left: survey.cut / 36 + '%' }"
-            @click="seek(survey.cut)"
+            :style="{ left: 3010 / 36 + '%' }"
+            @click="seek(3010)"
           >
             L5B
           </button>
@@ -446,7 +618,11 @@ onBeforeUnmount(() => {
       <div class="controls" :class="{ compact: visible }">
         <button class="icon-btn" aria-label="缩小" @click="stage?.zoom(0.82)"><Minus /></button
         ><button class="icon-btn" aria-label="放大" @click="stage?.zoom(1.16)"><Plus /></button>
-        <button class="icon-btn" title="查看完整 200 米道路" @click="overview(true)">
+        <button
+          class="icon-btn"
+          :title="isSunday ? '查看完整 200 米道路' : useR2 ? '切换至原版长引道' : '切换至 R2 三维场景'"
+          @click="isSunday ? overview(true) : (useR2 = !useR2)"
+        >
           <Scan />
         </button>
         <button class="icon-btn" aria-label="恢复视角" @click="overview(false)">
@@ -457,6 +633,20 @@ onBeforeUnmount(() => {
   </main>
 </template>
 <style scoped>
+.friday-host {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+}
+.friday-host:active { cursor: grabbing; }
+.friday-host.pending { opacity: .3; }
+.friday-host :deep(canvas) { display: block; width: 100%; height: 100%; }
+.friday-info:hover { color: #0879c6; text-decoration: underline; }
+@media (min-width: 741px) and (max-width: 960px) {
+  .home[data-scene='r2'] .detail { max-height: 48%; top: auto; bottom: 100px; width: 94%; }
+  .home[data-scene='r2'] .controls.compact { top: 8px; bottom: auto; }
+}
 .tail {
   position: absolute;
   top: 0;

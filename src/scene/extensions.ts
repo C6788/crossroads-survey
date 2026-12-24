@@ -4,8 +4,8 @@ import { Model } from './models'
 
 // Keep the original high-resolution intersection intact. Each extension uses
 // the same metre coordinates, lane offsets and median as its central tile.
-export function extensions(scene: T.Scene) {
-  for (const [index, r] of approaches.entries()) {
+export function extensions(scene: T.Scene, roads = approaches) {
+  for (const [index, r] of roads.entries()) {
     const group = new T.Group()
     group.rotation.y = (-index * Math.PI) / 2
     scene.add(group)
@@ -32,9 +32,9 @@ export function extensions(scene: T.Scene) {
         for (let x = 0; x < size; x += 4.7) stripe(z, 0.15, '#fffbee', x, 2.4)
       }
     }
-    stripe(r.medianCenter, 3.22, '#ffc855')
-    stripe(r.medianCenter, 2.98, '#ece7db')
-    stripe(r.medianCenter, 2.32, '#739e4d')
+    stripe(r.medianCenter, r.medianWidth + 0.02, '#ffc855')
+    stripe(r.medianCenter, r.medianWidth - 0.22, '#ece7db')
+    stripe(r.medianCenter, r.medianWidth - 0.88, '#739e4d')
     const map = new T.CanvasTexture(canvas)
     map.colorSpace = T.SRGBColorSpace
     map.anisotropy = 8

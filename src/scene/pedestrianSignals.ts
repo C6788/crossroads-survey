@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { medianWidth, refugeLength, zebraOffset, zebraWidth, type Approach } from './lanes'
+import { refugeLength, zebraOffset, zebraWidth, type Approach } from './lanes'
 import { Model } from './models'
 
 const lens = new T.CircleGeometry(0.37, 24)
@@ -25,7 +25,8 @@ function figure(walking: boolean) {
   return new T.ShapeGeometry([head, body], 8).toNonIndexed()
 }
 
-// Each curb light shares its state with the refuge light facing that curb.
+// Friday can release the two walking directions independently. The
+// survey replay still uses the same state for both ends of a crossing.
 function signalPair(arm: T.Group, road: Approach, side: number) {
   const stop = new T.MeshBasicMaterial({ color: '#ff392b' })
   const walk = new T.MeshBasicMaterial({ color: dark })
@@ -44,17 +45,25 @@ function signalPair(arm: T.Group, road: Approach, side: number) {
   }
   head.add(housing.mesh())
   const refuge = head.clone()
+  const refugeStop = stop.clone(), refugeWalk = walk.clone()
+  for (const child of refuge.children) {
+    if (!(child instanceof T.Mesh)) continue
+    if (child.material === stop) child.material = refugeStop
+    else if (child.material === walk) child.material = refugeWalk
+  }
   const x = zebraOffset - road.stop
   head.position.set(x - zebraWidth / 2 - 0.42, 0, side * (road.halfWidth + 1.15))
   head.rotation.y = side > 0 ? Math.PI : 0
   // Opposite corners keep the walking lanes clear of both posts.
-  refuge.position.set(x + side * (refugeLength / 2 - 0.6), 0, road.medianCenter + side * (medianWidth / 2 - 0.64))
+  refuge.position.set(x + side * (refugeLength / 2 - 0.6), 0, road.medianCenter + side * (road.medianWidth / 2 - 0.64))
   refuge.rotation.y = side > 0 ? 0 : Math.PI
   arm.add(head, refuge)
 
-  return (open: boolean, clearing: boolean) => {
+  return (open: boolean, clearing: boolean, opposite = open) => {
     stop.color.set(open || clearing ? dark : '#ff392b')
     walk.color.set(open ? '#19f786' : clearing ? '#08724b' : dark)
+    refugeStop.color.set(opposite || clearing ? dark : '#ff392b')
+    refugeWalk.color.set(opposite ? '#19f786' : clearing ? '#08724b' : dark)
   }
 }
 

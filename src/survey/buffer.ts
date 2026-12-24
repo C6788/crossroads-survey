@@ -1,9 +1,11 @@
 import { computed, ref, shallowReactive, type ComputedRef } from 'vue'
 import { tripSnapshots } from './motion'
-import type { Survey } from './types'
+import type { SundaySurvey } from './types'
+import type { Friday } from '../friday/replay'
+type Playback = SundaySurvey | Friday
 
-export function createBuffer(source: ComputedRef<Survey>) {
-  const cache = shallowReactive(new Map<string, Survey>())
+export function createBuffer(source: ComputedRef<Playback>) {
+  const cache = shallowReactive(new Map<string, Playback>())
   const buffered = computed(() => source.value.stream?.urls.map(url => cache.has(url)))
   const waiting = ref(!!source.value.stream)
   const failed = ref(false)
@@ -28,7 +30,7 @@ export function createBuffer(source: ComputedRef<Survey>) {
     attempts = retryAt = 0
   }
 
-  async function load(url: string, data: Survey) {
+  async function load(url: string, data: Playback) {
     const controller = new AbortController()
     request = controller
     loading = url
@@ -36,10 +38,22 @@ export function createBuffer(source: ComputedRef<Survey>) {
     try {
       const response = await fetch(url, { signal: controller.signal })
       if (!response.ok) throw new Error(String(response.status))
-      const { trips, people } = await response.json()
-      if (!Array.isArray(trips) || !Array.isArray(people)) throw new Error('无效的回放数据')
+      const part = await response.json()
       if (request !== controller) return
-      cache.set(url, { ...data, trips, people, snapshots: tripSnapshots(trips, 3600) })
+      if ('agents' in data) {
+        const tracks = Object.assign([] as string[], part)
+        const stream = data.stream!
+        const start = stream.urls.indexOf(url) * stream.span
+        data.agents.forEach((agent, i) => {
+          if (agent.start * data.step <= start + stream.span && agent.end * data.step > start &&
+              typeof tracks[i] !== 'string') throw new Error('周五轨迹丢失')
+        })
+        cache.set(url, { ...data, tracks })
+      } else {
+        const { trips, people } = part
+        if (!Array.isArray(trips) || !Array.isArray(people)) throw new Error('无效的回放数据')
+        cache.set(url, { ...data, trips, people, snapshots: tripSnapshots(trips, 3600) })
+      }
       retry()
     } catch {
       if (request !== controller) return

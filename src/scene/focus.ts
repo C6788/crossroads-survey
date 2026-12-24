@@ -3,10 +3,10 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { approaches, edge, zebraOffset } from './lanes'
 import type { Direction } from '../survey/types'
 
-export function createApproachFocus(renderer: T.WebGLRenderer, tilt: number) {
+export function createApproachFocus(renderer: T.WebGLRenderer, tilt: number, roads = approaches) {
   // Anchor the lens over the queue, including the stop line in the sharp area.
   const points = new Map<Direction, T.Vector3>()
-  approaches.forEach((road, i) => {
+  roads.forEach((road, i) => {
     const point = new T.Vector3(
       -(edge + road.stop - zebraOffset) / 2,
       1.3,

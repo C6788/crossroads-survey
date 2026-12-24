@@ -1,5 +1,5 @@
 import { CanvasTexture, SRGBColorSpace } from 'three'
-import { approaches, edge, medianWidth, refugeLength, zebraOffset, zebraWidth, type Approach } from './lanes'
+import { approaches, edge, refugeLength, zebraOffset, zebraWidth, type Approach } from './lanes'
 import { bend, cornerEdge, giveWay, radius, slipCrossing, slipPose, slipWidth } from './slip'
 
 export function randomSource(seed: number) {
@@ -7,7 +7,7 @@ export function randomSource(seed: number) {
 }
 
 // Coordinates on the drawing surface correspond to the x/z plane in metres.
-export function groundMap() {
+export function groundMap(roads = approaches) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 2048
   const g = canvas.getContext('2d')!
@@ -141,7 +141,7 @@ export function groundMap() {
   }
 
   function drawApproach(road: Approach) {
-    const { halfWidth, stop, inboundStart, throughStart, lanes, outbound, laneWidth } = road
+    const { halfWidth, stop, inboundStart, outboundStart, medianWidth, lanes, outbound, laneWidth } = road
     const length = edge - stop
     const asphalt = halfWidth - stripe / 2
     rect('#575b62', -edge, -asphalt, length + 0.4, 2 * asphalt)
@@ -156,13 +156,13 @@ export function groundMap() {
       arrow(-stop - 8, lane.center, lane.marking)
     }
     for (let i = 1; i < outbound - 1; i++) {
-      const z = -throughStart - i * laneWidth
+      const z = -outboundStart - i * laneWidth
       divider(z, false)
     }
     // Extend the planted median into a flush refuge between the two zebras.
-    for (const z of [-throughStart, inboundStart]) rect('#ffcf5d', -edge, z - 0.07, length, 0.14)
-    rect('#e9e6d5', -edge - 4, -throughStart + 0.22, length + 3.65, medianWidth - 0.44, 0.85)
-    rect('#80a655', -edge - 4, -throughStart + 0.51, length + 3.35, medianWidth - 1.02, 0.65)
+    for (const z of [-outboundStart, inboundStart]) rect('#ffcf5d', -edge, z - 0.07, length, 0.14)
+    rect('#e9e6d5', -edge - 4, -outboundStart + 0.22, length + 3.65, medianWidth - 0.44, 0.85)
+    rect('#80a655', -edge - 4, -outboundStart + 0.51, length + 3.35, medianWidth - 1.02, 0.65)
     rect(white, -stop, inboundStart, 0.46, halfWidth - inboundStart)
     const x = zebraOffset - stop
     const z = road.medianCenter
@@ -185,7 +185,7 @@ export function groundMap() {
   }
 
   rect('#686b73', -edge, -edge, 2 * edge, 2 * edge)
-  for (const { dx, dz, direction } of approaches) {
+  for (const { dx, dz, direction } of roads) {
     g.save()
     g.translate(dx, dz)
     rect(direction === 'E' ? '#91b560' : '#a6c569', 16.5, 16.5, edge, edge)
@@ -198,7 +198,7 @@ export function groundMap() {
     g.rotate(halfPi)
   }
   // Footpaths across the campus lawns.
-  const { dx: shiftX, dz: shiftZ } = approaches[0]
+  const { dx: shiftX, dz: shiftZ } = roads[0]
   const paths = [
     [-shiftX, -shiftZ, 'M-27 -14C-24 -30 -31 -30 -28 -52'],
     [shiftX, shiftZ, 'M29 15C24 28 34 32 29 52'],
@@ -215,7 +215,7 @@ export function groundMap() {
     g.restore()
   }
   rect('#edeada', -31.5 - shiftX, -33.55 - shiftZ, 4, 4.1)
-  for (const road of approaches) {
+  for (const road of roads) {
     g.save()
     g.translate(-road.dx, road.dz)
     rightTurn()
