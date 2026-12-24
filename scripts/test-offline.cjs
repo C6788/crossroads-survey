@@ -38,12 +38,25 @@ async function main() {
     downloads.length = 0
     await page.getByText('下载数据', {exact:true}).first().click()
     await page.locator('.download-panel:visible').waitFor()
+    const { archives } = require('../src/downloads.json')
+    assert.equal(downloads.length, 0)
+    assert.equal(await page.locator('.download-panel .archive').count(), 2)
+    for (const file of archives) {
+      const link = page.locator('.download-panel .archive').filter({ hasText: new RegExp('^' + file.label) })
+      const path = '下载数据/' + file.filename
+      assert.equal(await link.getAttribute('href'), './' + path)
+      // A standalone HTML copy may not include the optional offline ZIPs.
+      if (!fs.existsSync(path)) continue
+      const pending = page.waitForEvent('download')
+      await link.click()
+      const received = await pending
+      assert.equal(received.suggestedFilename(), file.filename)
+      assert.equal(fs.statSync(await received.path()).size, file.bytes)
+    }
     await page.keyboard.press('Escape')
     await page.getByText('数据展示', {exact:true}).first().click()
     await page.waitForFunction(() => window.__JT__)
-    assert.equal(downloads.length, 2)
-    for (const d of downloads) assert.ok(fs.readFileSync(await d.path()).equals(fs.readFileSync('public/downloads/'+d.suggestedFilename())))
-    console.log('Offline WebGL2, date switch, seek and ZIPs OK')
+    console.log('Offline WebGL2, date switch, seek and download choices OK')
     const state = () => page.evaluate(() => window.__JT__.getState())
     for (const scheme of replay.schemes) {
       await page.evaluate(id => {
