@@ -10,6 +10,7 @@ dist/
 /十字路口交通调查.html
 /design/
 /项目结构规划.md
+/智能配时开发交接.md
 .env
 .env.*
 !.env.example
