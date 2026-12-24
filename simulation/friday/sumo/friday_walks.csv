@@ -1,0 +1,309 @@
+﻿agent_id,sequence,leg_id,kind,direction,from_edge,to_edge,origin,destination,entry_reference_s,time_src,od_src,sim_walk_mps,expected_crossings,carry_in,sim_src
+B_W4,1,B_W4,main,W_NS,W_out,W_in,NW,SW,3577.599167,B,B,1.387034,:J_c7 :J_c6,False,D
+L5A-P000001,1,L5A-P000001-E_SN-1,main,E_SN,E_out,foot_E_corner,SE,NE,,D,B,1.362490,:J_c3 :J_c2,True,D
+L5A-P000001,2,L5A-P000001-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,94.295436,A,B,1.608773,:R_E_c0,False,D
+L5A-P000003,1,L5A-P000003-E_NS-1,main,E_NS,E_in,E_out,NE,SE,,D,A,1.894417,:J_c2 :J_c3,True,D
+L5A-P000054,1,L5A-P000054-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,,D,B,1.291040,:J_c7 :J_c6,True,D
+L5A-P000054,2,L5A-P000973-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,132.754687,A,B,1.215706,:R_W_c0,False,D
+L5A-P000153,1,L5A-P000153-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,32.581924,A,B,1.395624,:R_E_c0,False,D
+L5A-P000153,2,L5A-P000153-E_NS-1,main,E_NS,foot_E_corner,E_out,NE,SE,36.835046,A,A,1.633044,:J_c2 :J_c3,False,D
+L5A-P000355,1,L5A-P000355-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,29.376105,A,B,1.505196,:R_S_c0,False,D
+L5A-P000708,1,L5A-P000708-S_WE-1,main,S_WE,S_out,S_in,SW,SE,76.815580,A,B,1.394843,:J_c5 :J_c4,False,D
+L5A-P000827,1,L5A-P000827-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,91.084919,A,B,1.759901,:R_S_c0,False,D
+L5A-P000891,1,L5A-P000891-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,86.738317,C,A,1.267457,:J_c7 :J_c6,False,D
+L5A-P000891,2,L5A-P000891-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,133.401489,A,B,1.366188,:R_W_c0,False,D
+L5A-P001019,1,L5A-P001019-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,93.026861,C,B,1.294383,:J_c7 :J_c6,False,D
+L5A-P001019,2,L5A-P001019-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,133.051658,A,B,1.278582,:R_W_c0,False,D
+L5A-P001058,1,L5A-P001058-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,128.345087,A,B,1.171072,:R_W_c0,False,D
+L5A-P001058,2,L5A-P001058-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,132.984263,A,B,1.427486,:J_c6 :J_c7,False,D
+L5A-P001131,1,L5A-P001131-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,115.259184,C,B,1.350000,:R_S_c0,False,D
+L5A-P002288,1,L5A-P002288-W_SN-1,main,W_SN,W_in,W_out,SW,NW,270.499650,A,A,1.504850,:J_c6 :J_c7,False,D
+L5A-P002613,1,L5A-P002613-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,764.725468,A,B,1.524831,:R_W_c0,False,D
+L5A-P003991,1,L5A-P003991-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,479.221904,A,B,1.350119,:R_S_c0,False,D
+L5A-P003991,2,L5A-P003991-E_SN-1,main,E_SN,foot_S_corner,foot_E_corner,SE,NE,483.682161,A,B,1.319013,:J_c3 :J_c2,False,D
+L5A-P003991,3,L5A-P003991-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,588.178342,A,B,0.880000,:R_E_c0,False,D
+L5A-P004899,1,L5A-P004899-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,561.647582,A,A,1.048380,:J_c7 :J_c6,False,D
+L5A-P004899,2,L5A-P004899-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,637.890300,A,B,0.880000,:R_W_c0,False,D
+L5A-P005180,1,L5A-P005180-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,616.006325,A,B,1.350000,:R_S_c0,False,D
+L5A-P005318,1,L5A-P005318-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,622.179775,A,B,1.238029,:R_S_c0,False,D
+L5A-P005318,2,L5A-P005318-E_SN-1,main,E_SN,foot_S_corner,foot_E_corner,SE,NE,627.090900,A,A,1.311931,:J_c3 :J_c2,False,D
+L5A-P005318,3,L5A-P005318-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,752.635853,A,B,1.122118,:R_E_c0,False,D
+L5A-P005351,1,L5A-P005351-N_WE-1,main,N_WE,N_in,N_out,NW,NE,608.863781,C,B,1.294693,:J_c0 :J_c1,False,D
+L5A-P005501,1,L5A-P005501-S_EW-1,main,S_EW,S_in,foot_W_corner,SE,SW,612.005978,C,A,1.464075,:J_c4 :J_c5,False,D
+L5A-P005501,2,L5A-P005501-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,674.655459,A,B,1.507184,:R_W_c0,False,D
+L5A-P005896,1,L5A-P005896-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,660.053073,A,B,0.961424,:R_W_c0,False,D
+L5A-P005896,2,L5A-P005896-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,666.245339,A,A,1.381310,:J_c6 :J_c7,False,D
+L5A-P005928,1,L5A-P005928-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,665.424711,C,B,1.350000,:R_W_c0,False,D
+L5A-P005928,2,L5A-P005928-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,669.676720,A,A,1.280983,:J_c6 :J_c7,False,D
+L5A-P005951,1,L5A-P005951-W_SN-1,main,W_SN,W_in,W_out,SW,NW,670.258949,A,A,1.300554,:J_c6 :J_c7,False,D
+L5A-P005996,1,L5A-P005996-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,671.656958,C,B,1.350000,:R_W_c0,False,D
+L5A-P005996,2,L5A-P005996-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,676.807350,A,A,1.116816,:J_c5 :J_c4,False,D
+L5A-P006023,1,L5A-P006023-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,672.049541,A,B,1.135251,:R_W_c0,False,D
+L5A-P006023,2,L5A-P006023-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,677.268685,A,A,1.020118,:J_c5 :J_c4,False,D
+L5A-P006137,1,L5A-P006137-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,686.266032,A,B,1.286373,:R_E_c0,False,D
+L5A-P006158,1,L5A-P006158-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,685.622857,A,B,1.158966,:R_E_c0,False,D
+L5A-P006760,1,L5A-P006760-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,754.618310,A,B,1.207973,:R_E_c0,False,D
+L5A-P006760,2,L5A-P006760-N_EW-1,main,N_EW,foot_E_corner,foot_N_corner,NE,NW,759.504093,A,B,1.298874,:J_c1 :J_c0,False,D
+L5A-P006760,3,L5A-P007509-slip-N,slip,N_to_sidewalk,foot_N_corner,foot_N_plaza,NW,N_plaza,809.026260,A,B,1.298283,:R_N_c0,False,D
+L5A-P006761,1,L5A-P006761-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,753.931868,A,B,1.397413,:R_E_c0,False,D
+L5A-P006761,2,L5A-P006761-N_EW-1,main,N_EW,foot_E_corner,N_in,NE,NW,758.166963,A,B,1.172799,:J_c1 :J_c0,False,D
+L5A-P006824,1,L5A-P006824-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,743.281435,A,B,0.880000,:R_W_c0,False,D
+L5A-P006897,1,L5A-P006897-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,750.194123,A,B,1.178745,:R_W_c0,False,D
+L5A-P006897,2,L5A-P006897-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,754.767383,A,A,1.395415,:J_c6 :J_c7,False,D
+L5A-P007099,1,L5A-P007099-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,763.672011,A,A,1.815934,:J_c7 :J_c6,False,D
+L5A-P007099,2,L5A-P007099-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,790.024992,A,B,1.950000,:R_W_c0,False,D
+L5A-P007298,1,L5A-P007298-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,780.030000,C,B,1.350000,:R_S_c0,False,D
+L5A-P007300,1,L5A-P007300-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,779.743056,C,B,1.350000,:R_S_c0,False,D
+L5A-P008296,1,L5A-P008296-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,907.512644,C,A,1.387034,:J_c7 :J_c6,False,D
+L5A-P008296,2,L5A-P008296-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,967.315388,A,B,1.087669,:R_W_c0,False,D
+L5A-P008403,1,L5A-P008403-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,906.528601,A,B,1.538826,:J_c7 :J_c6,False,D
+L5A-P008403,2,L5A-P008403-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,967.043424,A,B,1.140171,:R_W_c0,False,D
+L5A-P008554,1,L5A-P008554-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,906.321049,C,A,1.387239,:J_c7 :J_c6,False,D
+L5A-P008554,2,L5A-P008554-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,965.731038,A,B,0.975137,:R_W_c0,False,D
+L5A-P008882,1,L5A-P008882-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,974.880766,A,B,1.950000,:R_W_c0,False,D
+L5A-P009474,1,L5A-P009474-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,997.757416,A,B,0.880000,:R_W_c0,False,D
+L5A-P009474,2,L5A-P009474-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,1005.315818,A,A,1.132692,:J_c6 :J_c7,False,D
+L5A-P009637,1,L5A-P009637-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,1033.178573,A,B,1.158382,:R_S_c0,False,D
+L5A-P009754,1,L5A-P009754-W_SN-1,main,W_SN,W_in,W_out,SW,NW,1033.788876,A,B,1.108909,:J_c6 :J_c7,False,D
+L5A-P009784,1,L5A-P009784-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1029.989099,A,B,1.120641,:R_W_c0,False,D
+L5A-P009784,2,L5A-P009784-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,1034.835127,A,A,1.225389,:J_c5 :J_c4,False,D
+L5A-P009789,1,L5A-P009789-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1029.963081,A,B,1.058466,:R_W_c0,False,D
+L5A-P009789,2,L5A-P009789-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,1035.144533,A,B,1.275101,:J_c5 :J_c4,False,D
+L5A-P009800,1,L5A-P009800-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1030.020657,A,B,1.023546,:R_W_c0,False,D
+L5A-P009800,2,L5A-P009800-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,1035.464166,B,B,1.314748,:J_c5 :J_c4,False,D
+L5A-P009999,1,L5A-P009999-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1051.151070,A,B,1.350000,:R_W_c0,False,D
+L5A-P009999,2,L5A-P009999-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,1056.195833,B,A,1.193696,:J_c6 :J_c7,False,D
+L5A-P010635,1,L5A-P010635-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,1098.398736,A,B,1.318753,:R_S_c0,False,D
+L5A-P010656,1,L5A-P010656-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,1121.554009,A,B,1.369596,:R_S_c0,False,D
+L5A-P011178,1,L5A-P011178-W_NS-1,main,W_NS,W_out,W_in,NW,SW,1145.327622,A,A,1.564948,:J_c7 :J_c6,False,D
+L5A-P011271,1,L5A-P011271-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,1193.968267,A,B,1.208697,:R_W_c0,False,D
+L5A-P011885,1,L5A-P011885-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,1244.429265,A,B,1.304681,:R_E_c0,False,D
+L5A-P012104,1,L5A-P012104-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,1408.426055,A,B,1.356501,:R_E_c0,False,D
+L5A-P012168,1,L5A-P012168-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,1253.296522,A,B,1.238658,:R_S_c0,False,D
+L5A-P012446,1,L5A-P012446-W_NS-1,main,W_NS,W_out,W_in,NW,SW,1156.132089,C,B,1.257530,:J_c7 :J_c6,False,D
+L5A-P012651,1,L5A-P012651-E_SN-1,main,E_SN,E_out,foot_E_corner,SE,NE,1256.480000,C,A,1.123803,:J_c3 :J_c2,False,D
+L5A-P012651,2,L5A-P012651-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,1417.540129,A,B,1.278147,:R_E_c0,False,D
+L5A-P012889,1,L5A-P012889-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,1282.518153,A,B,1.347753,:R_W_c0,False,D
+L5A-P013185,1,L5A-P013185-E_SN-1,main,E_SN,E_out,foot_E_corner,SE,NE,1317.671666,B,A,1.483762,:J_c3 :J_c2,False,D
+L5A-P013185,2,L5A-P013185-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,1411.592039,A,B,1.454264,:R_E_c0,False,D
+L5A-P013766,1,L5A-P013766-E_SN-1,main,E_SN,E_out,foot_E_corner,SE,NE,1256.266718,C,A,1.277513,:J_c3 :J_c2,False,D
+L5A-P013766,2,L5A-P013766-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,1417.354351,A,B,1.329954,:R_E_c0,False,D
+L5A-P013870,1,L5A-P013870-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1363.420748,A,B,1.239877,:R_W_c0,False,D
+L5A-P013870,2,L5A-P013870-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,1367.891671,A,B,1.492187,:J_c6 :J_c7,False,D
+L5A-P014134,1,L5A-P014134-E_SN-1,main,E_SN,E_out,foot_E_corner,SE,NE,1365.735561,C,B,1.228184,:J_c3 :J_c2,False,D
+L5A-P014134,2,L5A-P014134-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,1417.398030,A,B,1.128048,:R_E_c0,False,D
+L5A-P015481,1,L5A-P015481-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,1549.400915,A,B,1.387977,:R_E_c0,False,D
+L5A-P015481,2,L5A-P015481-N_EW-1,main,N_EW,foot_E_corner,N_in,NE,NW,1553.653888,A,A,1.314086,:J_c1 :J_c0,False,D
+L5A-P015827,1,L5A-P015827-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1530.128216,A,B,1.210027,:R_W_c0,False,D
+L5A-P015827,2,L5A-P015827-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,1534.709905,A,B,1.160539,:J_c6 :J_c7,False,D
+L5A-P015920,1,L5A-P015920-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1538.524371,C,B,1.350000,:R_W_c0,False,D
+L5A-P016403,1,L5A-P016403-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1568.417914,C,B,1.350000,:R_W_c0,False,D
+L5A-P016403,2,L5A-P016403-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,1573.217715,A,A,1.133877,:J_c6 :J_c7,False,D
+L5A-P016981,1,L5A-P016981-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1606.089315,A,B,1.720937,:R_W_c0,False,D
+L5A-P016981,2,L5A-P016981-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,1609.327274,A,B,1.343935,:J_c6 :J_c7,False,D
+L5A-P018352,1,L5A-P018352-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1734.806700,A,B,1.784923,:R_W_c0,False,D
+L5A-P018352,2,L5A-P018352-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,1737.983946,A,A,1.251805,:J_c6 :J_c7,False,D
+L5A-P019674,1,L5A-P019674-N_WE-1,main,N_WE,N_in,N_out,NW,NE,1830.600082,A,B,1.314539,:J_c0 :J_c1,False,D
+L5A-P019946,1,L5A-P019946-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,1856.827771,A,B,1.560603,:R_E_c0,False,D
+L5A-P020022,1,L5A-P020022-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,1903.187576,A,B,1.294272,:R_S_c0,False,D
+L5A-P020345,1,L5A-P020345-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,1887.608333,C,B,1.350000,:R_W_c0,False,D
+L5A-P020345,2,L5A-P020345-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,1892.456862,A,B,1.354365,:J_c6 :J_c7,False,D
+L5A-P020465,1,L5A-P020465-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,1921.901857,A,A,1.590155,:J_c7 :J_c6,False,D
+L5A-P020465,2,L5A-P020465-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2045.062244,A,B,1.683955,:R_W_c0,False,D
+L5A-P021360,1,L5A-P021360-N_EW-1,main,N_EW,N_out,N_in,NE,NW,1855.777260,C,B,1.842533,:J_c1 :J_c0,False,D
+L5A-P021928,1,L5A-P021928-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2000.805188,A,B,1.314412,:R_W_c0,False,D
+L5A-P021934,1,L5A-P021934-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,2018.686692,A,B,1.410328,:R_E_c0,False,D
+L5A-P022389,1,L5A-P022389-N_EW-1,main,N_EW,N_out,N_in,NE,NW,1936.296619,C,B,1.195734,:J_c1 :J_c0,False,D
+L5A-P022389,2,L5A-P022389-W_NS-1,main,W_NS,N_in,W_in,NW,SW,2044.663022,A,A,1.328843,:J_c7 :J_c6,False,D
+L5A-P022514,1,L5A-P022514-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2049.234424,C,B,1.191981,:J_c7 :J_c6,False,D
+L5A-P022532,1,L5A-P022532-N_EW-1,main,N_EW,N_out,N_in,NE,NW,2026.549823,C,B,1.657219,:J_c1 :J_c0,False,D
+L5A-P022532,2,L5A-P022532-W_NS-1,main,W_NS,N_in,W_in,NW,SW,2049.782540,A,B,1.276700,:J_c7 :J_c6,False,D
+L5A-P022601,1,L5A-P022601-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,2052.312180,A,B,1.337393,:J_c7 :J_c6,False,D
+L5A-P022601,2,L5A-P023760-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2123.374266,A,B,1.075339,:R_W_c0,False,D
+L5A-P022650,1,L5A-P022650-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,1967.219901,C,B,1.263809,:J_c7 :J_c6,False,D
+L5A-P022650,2,L5A-P022650-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2120.269564,A,B,1.198756,:R_W_c0,False,D
+L5A-P022993,1,L5A-P022993-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2084.483231,C,B,1.466819,:J_c7 :J_c6,False,D
+L5A-P023082,1,L5A-P023082-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2048.053770,C,B,1.168086,:J_c7 :J_c6,False,D
+L5A-P023322,1,L5A-P023322-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2132.299252,A,B,1.200579,:R_W_c0,False,D
+L5A-P023665,1,L5A-P023665-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2077.552649,C,B,1.212859,:J_c7 :J_c6,False,D
+L5A-P023713,1,L5A-P023713-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2098.135086,A,B,1.418566,:J_c7 :J_c6,False,D
+L5A-P023852,1,L5A-P023852-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2106.881743,A,B,0.880000,:R_W_c0,False,D
+L5A-P023866,1,L5A-P023866-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2106.867336,A,B,1.950000,:R_W_c0,False,D
+L5A-P023866,2,L5A-P023866-W_SN-1,main,W_SN,foot_W_corner,W_out,SW,NW,2109.344715,A,B,1.246495,:J_c6 :J_c7,False,D
+L5A-P024043,1,L5A-P024043-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2044.329375,C,B,1.312653,:J_c7 :J_c6,False,D
+L5A-P024053,1,L5A-P024053-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2118.226667,C,B,1.350000,:R_W_c0,False,D
+L5A-P024209,1,L5A-P024209-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2124.390481,A,B,1.140933,:R_W_c0,False,D
+L5A-P024309,1,L5A-P024309-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2121.428765,C,B,1.350000,:R_W_c0,False,D
+L5A-P024334,1,L5A-P024334-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,2125.648050,A,B,1.350000,:R_S_c0,False,D
+L5A-P024456,1,L5A-P024456-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2131.661147,C,B,1.350000,:R_W_c0,False,D
+L5A-P024554,1,L5A-P024554-S_EW-1,main,S_EW,S_in,foot_W_corner,SE,SW,2131.478334,B,A,1.416087,:J_c4 :J_c5,False,D
+L5A-P024554,2,L5A-P024554-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2168.256205,A,B,1.165864,:R_W_c0,False,D
+L5A-P024585,1,L5A-P024585-S_EW-1,main,S_EW,S_in,S_out,SE,SW,2131.978334,B,A,1.404521,:J_c4 :J_c5,False,D
+L5A-P024613,1,L5A-P024613-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2139.894433,A,B,1.361390,:R_W_c0,False,D
+L5A-P024613,2,L5A-P024613-W_SN-2,main,W_SN,foot_W_corner,W_out,SW,NW,2143.928548,A,B,1.387034,:J_c6 :J_c7,False,D
+L5A-P025330,1,L5A-P025330-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2179.970355,A,B,1.228359,:R_W_c0,False,D
+L5A-P026331,1,L5A-P026331-N_WE-1,main,N_WE,N_in,N_out,NW,NE,2231.743333,B,B,1.316952,:J_c0 :J_c1,False,D
+L5A-P026369,1,L5A-P026369-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2150.389482,C,B,1.363556,:J_c7 :J_c6,False,D
+L5A-P026517,1,L5A-P026517-W_SN-1,main,W_SN,W_in,W_out,SW,NW,2238.510780,C,B,1.234698,:J_c6 :J_c7,False,D
+L5A-P026650,1,L5A-P026650-W_SN-1,main,W_SN,W_in,W_out,SW,NW,2236.972898,C,B,1.279934,:J_c6 :J_c7,False,D
+L5A-P027125,1,L5A-P027125-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,2272.683217,A,B,1.950000,:R_E_c0,False,D
+L5A-P027125,2,L5A-P027125-N_EW-1,main,N_EW,foot_E_corner,N_in,NE,NW,2275.071202,A,B,1.258822,:J_c1 :J_c0,False,D
+L5A-P027176,1,L5A-P027176-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2269.761807,A,B,1.704211,:R_W_c0,False,D
+L5A-P027302,1,L5A-P027302-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2270.576550,A,B,1.539787,:R_W_c0,False,D
+L5A-P027693,1,L5A-P027693-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2288.914091,C,B,1.350000,:R_W_c0,False,D
+L5A-P027805,1,L5A-P027805-N_EW-1,main,N_EW,N_out,N_in,NE,NW,2243.498560,C,B,1.769935,:J_c1 :J_c0,False,D
+L5A-P027862,1,L5A-P027862-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2297.457830,A,B,1.730807,:R_W_c0,False,D
+L5A-P028733,1,L5A-P028733-W_SN-1,main,W_SN,W_in,W_out,SW,NW,2291.443192,C,B,1.188876,:J_c6 :J_c7,False,D
+L5A-P029461,1,L5A-P029461-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2383.889246,A,B,1.039026,:R_W_c0,False,D
+L5A-P029868,1,L5A-P029868-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2387.688553,C,B,1.309446,:J_c7 :J_c6,False,D
+L5A-P029960,1,L5A-P029960-W_NS-1,main,W_NS,W_out,foot_W_corner,NW,SW,2413.781215,A,A,1.613514,:J_c7 :J_c6,False,D
+L5A-P029960,2,L5A-P029960-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2448.907139,A,B,1.350000,:R_W_c0,False,D
+L5A-P030118,1,L5A-P030118-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2412.474371,C,B,1.342426,:J_c7 :J_c6,False,D
+L5A-P030353,1,L5A-P030353-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2371.963568,C,B,1.432285,:J_c7 :J_c6,False,D
+L5A-P030405,1,L5A-P030405-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2449.025000,C,B,1.350000,:R_W_c0,False,D
+L5A-P030491,1,L5A-P030491-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2400.996875,C,B,1.216548,:J_c7 :J_c6,False,D
+L5A-P030522,1,L5A-P030522-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2316.584096,C,B,1.868195,:J_c7 :J_c6,False,D
+L5A-P030529,1,L5A-P030529-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2402.981236,C,B,1.454579,:J_c7 :J_c6,False,D
+L5A-P030538,1,L5A-P030538-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2278.771405,C,B,1.073658,:J_c7 :J_c6,False,D
+L5A-P030571,1,L5A-P030571-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2413.161462,C,B,1.202556,:J_c7 :J_c6,False,D
+L5A-P030575,1,L5A-P030575-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2362.890963,C,B,1.005431,:J_c7 :J_c6,False,D
+L5A-P030614,1,L5A-P030614-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2449.672091,A,B,1.410805,:R_W_c0,False,D
+L5A-P030651,1,L5A-P030651-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2439.702844,A,B,1.950000,:R_W_c0,False,D
+L5A-P030710,1,L5A-P030710-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2445.291286,A,B,1.350000,:R_W_c0,False,D
+L5A-P030723,1,L5A-P030723-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2440.255967,A,B,1.950000,:R_W_c0,False,D
+L5A-P030800,1,L5A-P030800-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2454.473565,A,B,1.350000,:R_W_c0,False,D
+L5A-P030965,1,L5A-P030965-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,2471.806572,C,B,1.350000,:R_S_c0,False,D
+L5A-P031120,1,L5A-P031120-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,2499.165827,A,B,1.350000,:R_E_c0,False,D
+L5A-P031200,1,L5A-P031200-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2461.370549,C,B,1.350000,:R_W_c0,False,D
+L5A-P031207,1,L5A-P031207-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2462.610000,C,B,1.350000,:R_W_c0,False,D
+L5A-P031242,1,L5A-P031242-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2468.267203,A,B,1.350000,:R_W_c0,False,D
+L5A-P031242,2,L5A-P031242-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,2473.590834,B,A,1.291657,:J_c5 :J_c4,False,D
+L5A-P031276,1,L5A-P031276-S_WE-1,main,S_WE,S_out,S_in,SW,SE,2475.604294,A,A,1.237332,:J_c5 :J_c4,False,D
+L5A-P031302,1,L5A-P031302-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2468.208173,C,B,1.350000,:R_W_c0,False,D
+L5A-P031302,2,L5A-P031302-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,2473.329065,A,A,1.316753,:J_c5 :J_c4,False,D
+L5A-P031679,1,L5A-P031679-W_SN-1,main,W_SN,W_in,W_out,SW,NW,2495.051476,C,B,1.504762,:J_c6 :J_c7,False,D
+L5A-P032028,1,L5A-P032028-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2514.357643,A,B,1.350000,:R_W_c0,False,D
+L5A-P032084,1,L5A-P032084-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,2523.821389,A,B,1.350000,:R_S_c0,False,D
+L5A-P032123,1,L5A-P032123-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,2518.340429,A,B,1.019015,:R_S_c0,False,D
+L5A-P032190,1,L5A-P032190-N_EW-1,main,N_EW,N_out,N_in,NE,NW,2484.957317,C,B,1.299079,:J_c1 :J_c0,False,D
+L5A-P032232,1,L5A-P032232-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,2518.596918,C,B,1.350000,:R_S_c0,False,D
+L5A-P032236,1,L5A-P032236-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,2519.118333,C,B,1.350000,:R_S_c0,False,D
+L5A-P032667,1,L5A-P032667-E_SN-1,main,E_SN,E_out,E_in,SE,NE,2451.253079,C,A,1.162177,:J_c3 :J_c2,False,D
+L5A-P033021,1,L5A-P033021-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,2621.838884,A,B,1.548012,:R_S_c0,False,D
+L5A-P033021,2,L5A-P033021-S_EW-1,main,S_EW,foot_S_corner,foot_W_corner,SE,SW,2626.167121,A,B,1.137812,:J_c4 :J_c5,False,D
+L5A-P033021,3,L5A-P033021-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2674.683428,A,B,1.350000,:R_W_c0,False,D
+L5A-P033642,1,L5A-P033642-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2571.142639,C,B,1.259690,:J_c7 :J_c6,False,D
+L5A-P033786,1,L5A-P033786-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2593.920000,B,B,1.429869,:J_c7 :J_c6,False,D
+L5A-P033801,1,L5A-P033801-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2571.026758,C,B,1.279512,:J_c7 :J_c6,False,D
+L5A-P033817,1,L5A-P033817-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,2590.299743,C,B,1.350000,:R_E_c0,False,D
+L5A-P033845,1,L5A-P033845-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2558.494059,C,B,1.189892,:J_c7 :J_c6,False,D
+L5A-P034044,1,L5A-P034044-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2538.124027,C,B,1.263290,:J_c7 :J_c6,False,D
+L5A-P034090,1,L5A-P034090-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2557.320754,C,B,1.301124,:J_c7 :J_c6,False,D
+L5A-P034110,1,L5A-P034110-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2496.369315,C,B,1.105203,:J_c7 :J_c6,False,D
+L5A-P034224,1,L5A-P034224-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2475.828322,C,B,1.437269,:J_c7 :J_c6,False,D
+L5A-P034246,1,L5A-P034246-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2609.989774,A,B,1.877498,:R_W_c0,False,D
+L5A-P034470,1,L5A-P034470-W_SN-1,main,W_SN,W_in,W_out,SW,NW,2511.265392,C,B,1.248276,:J_c6 :J_c7,False,D
+L5A-P034529,1,L5A-P034529-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2614.621671,C,B,1.350000,:R_W_c0,False,D
+L5A-P034642,1,L5A-P034642-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2617.313074,A,B,1.936942,:R_W_c0,False,D
+L5A-P034782,1,L5A-P034782-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2625.221101,A,B,1.326453,:R_W_c0,False,D
+L5A-P034995,1,L5A-P034995-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2631.603087,C,B,1.350000,:R_W_c0,False,D
+L5A-P035294,1,L5A-P035294-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2645.980467,A,A,1.701698,:J_c7 :J_c6,False,D
+L5A-P035306,1,L5A-P035306-N_WE-1,main,N_WE,N_in,N_out,NW,NE,2642.845000,B,B,1.332727,:J_c0 :J_c1,False,D
+L5A-P035538,1,L5A-P035538-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2656.638333,C,B,1.350000,:R_W_c0,False,D
+L5A-P036052,1,L5A-P036052-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2698.426282,A,B,1.350000,:R_W_c0,False,D
+L5A-P036108,1,L5A-P036108-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2708.364987,A,B,1.080943,:R_W_c0,False,D
+L5A-P036181,1,L5A-P036181-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2697.071555,C,B,1.350000,:R_W_c0,False,D
+L5A-P036346,1,L5A-P036346-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2701.062657,C,B,1.350000,:R_W_c0,False,D
+L5A-P036789,1,L5A-P036789-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,2729.952536,A,B,1.350000,:R_E_c0,False,D
+L5A-P036860,1,L5A-P036860-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,2748.397614,A,B,1.052668,:R_E_c0,False,D
+L5A-P037094,1,L5A-P037094-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2744.379537,A,B,1.152096,:R_W_c0,False,D
+L5A-P037094,2,L5A-P037094-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,2749.093419,A,A,1.278039,:J_c5 :J_c4,False,D
+L5A-P037490,1,L5A-P037490-E_NS-1,main,E_NS,E_in,E_out,NE,SE,2749.593190,C,B,1.680504,:J_c2 :J_c3,False,D
+L5A-P037543,1,L5A-P037543-W_SN-1,main,W_SN,W_in,W_out,SW,NW,2673.402855,C,B,1.641190,:J_c6 :J_c7,False,D
+L5A-P037714,1,L5A-P037714-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,2765.562297,C,B,1.350000,:R_E_c0,False,D
+L5A-P037716,1,L5A-P037716-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2763.099550,C,B,1.486655,:J_c7 :J_c6,False,D
+L5A-P037803,1,L5A-P037803-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,2769.269292,C,B,1.350000,:R_S_c0,False,D
+L5A-P037859,1,L5A-P037859-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2723.041551,C,B,1.463194,:J_c7 :J_c6,False,D
+L5A-P037878,1,L5A-P037878-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2739.478629,C,B,1.449779,:J_c7 :J_c6,False,D
+L5A-P038052,1,L5A-P038052-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2786.020471,A,B,1.298130,:R_W_c0,False,D
+L5A-P038062,1,L5A-P038062-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2777.821667,C,B,1.350000,:R_W_c0,False,D
+L5A-P038079,1,L5A-P038079-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2744.344116,C,B,1.683654,:J_c7 :J_c6,False,D
+L5A-P038269,1,L5A-P038269-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2687.672249,C,B,1.319986,:J_c7 :J_c6,False,D
+L5A-P038340,1,L5A-P038340-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2792.252306,A,B,1.350000,:R_W_c0,False,D
+L5A-P038358,1,L5A-P038358-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2749.666314,C,B,1.033140,:J_c7 :J_c6,False,D
+L5A-P038399,1,L5A-P038399-W_SN-1,main,W_SN,W_in,W_out,SW,NW,2679.795896,C,B,1.288155,:J_c6 :J_c7,False,D
+L5A-P038402,1,L5A-P038402-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2722.883961,C,B,1.181658,:J_c7 :J_c6,False,D
+L5A-P038410,1,L5A-P038410-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2791.227352,C,B,1.350000,:R_W_c0,False,D
+L5A-P038418,1,L5A-P038418-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2804.869325,A,B,1.043380,:R_W_c0,False,D
+L5A-P038476,1,L5A-P038476-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2769.886862,C,B,1.344295,:J_c7 :J_c6,False,D
+L5A-P038499,1,L5A-P038499-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2734.462885,C,B,1.197460,:J_c7 :J_c6,False,D
+L5A-P038502,1,L5A-P038502-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2804.917692,A,B,1.240292,:R_W_c0,False,D
+L5A-P038534,1,L5A-P038534-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2797.587571,A,B,0.880000,:R_W_c0,False,D
+L5A-P038557,1,L5A-P038557-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2642.640108,C,B,1.102902,:J_c7 :J_c6,False,D
+L5A-P038588,1,L5A-P038588-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2743.679859,C,B,1.241230,:J_c7 :J_c6,False,D
+L5A-P038599,1,L5A-P038599-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2689.993056,C,B,1.226088,:J_c7 :J_c6,False,D
+L5A-P038634,1,L5A-P038634-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2796.607478,A,B,1.284019,:R_W_c0,False,D
+L5A-P038700,1,L5A-P038700-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2800.833908,C,B,1.350000,:R_W_c0,False,D
+L5A-P038840,1,L5A-P038840-W_NS-1,main,W_NS,W_out,W_in,NW,SW,2768.563473,C,B,0.880000,:J_c7 :J_c6,False,D
+L5A-P038861,1,L5A-P038861-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2815.417276,C,B,1.350000,:R_W_c0,False,D
+L5A-P038870,1,L5A-P038870-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,2803.803373,C,B,1.350000,:R_S_c0,False,D
+L5A-P038878,1,L5A-P038878-S_WE-1,main,S_WE,S_out,S_in,SW,SE,2803.917554,C,B,1.465944,:J_c5 :J_c4,False,D
+L5A-P038890,1,L5A-P038890-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2809.712975,C,B,1.350000,:R_W_c0,False,D
+L5A-P038922,1,L5A-P038922-S_WE-1,main,S_WE,S_out,S_in,SW,SE,2804.010342,C,B,1.380578,:J_c5 :J_c4,False,D
+L5A-P038987,1,L5A-P038987-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2807.808451,C,B,1.350000,:R_W_c0,False,D
+L5A-P039104,1,L5A-P039104-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2815.781586,A,B,1.350000,:R_W_c0,False,D
+L5A-P039156,1,L5A-P039156-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2815.447850,C,B,1.350000,:R_W_c0,False,D
+L5A-P039252,1,L5A-P039252-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,2831.123001,A,B,1.350000,:R_S_c0,False,D
+L5A-P039334,1,L5A-P039334-N_EW-1,main,N_EW,N_out,N_in,NE,NW,2793.277686,C,B,1.387034,:J_c1 :J_c0,False,D
+L5A-P039438,1,L5A-P039438-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2828.034148,C,B,1.350000,:R_W_c0,False,D
+L5A-P039573,1,L5A-P039573-W_SN-1,main,W_SN,W_in,W_out,SW,NW,2789.785361,C,B,1.465625,:J_c6 :J_c7,False,D
+L5A-P039762,1,L5A-P039762-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,2838.034281,C,B,1.350000,:R_S_c0,False,D
+L5A-P040051,1,L5A-P040051-S_EW-1,main,S_EW,S_in,S_out,SE,SW,2802.894828,C,B,1.287609,:J_c4 :J_c5,False,D
+L5A-P040777,1,L5A-P040777-E_SN-1,main,E_SN,E_out,foot_E_corner,SE,NE,2795.393145,C,A,1.519322,:J_c3 :J_c2,False,D
+L5A-P040777,2,L5A-P040777-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,2937.761026,A,B,1.435844,:R_E_c0,False,D
+L5A-P040975,1,L5A-P040975-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,2913.925000,C,B,1.350000,:R_W_c0,False,D
+L5A-P040975,2,L5A-P040975-S_WE-1,main,S_WE,foot_W_corner,S_in,SW,SE,2919.135000,B,B,1.576855,:J_c5 :J_c4,False,D
+L5A-P041120,1,L5A-P041120-E_NS-1,main,E_NS,E_in,E_out,NE,SE,2910.797690,C,B,1.336843,:J_c2 :J_c3,False,D
+L5A-P041462,1,L5A-P041462-E_SN-1,main,E_SN,E_out,foot_E_corner,SE,NE,2866.639933,C,B,1.387566,:J_c3 :J_c2,False,D
+L5A-P041462,2,L5A-P041462-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,2956.023316,A,B,1.093180,:R_E_c0,False,D
+L5A-P041801,1,L5A-P041801-slip-S,slip,S_to_sidewalk,foot_S_corner,foot_S_plaza,SE,S_plaza,2952.117663,C,B,1.350000,:R_S_c0,False,D
+L5A-P042504,1,L5A-P042504-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2981.028801,C,B,1.350000,:R_W_c0,False,D
+L5A-P042506,1,L5A-P042506-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2982.118373,A,B,1.850536,:R_W_c0,False,D
+L5A-P042570,1,L5A-P042570-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2984.104039,A,B,1.116686,:R_W_c0,False,D
+L5A-P042730,1,L5A-P042730-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2992.883458,A,B,1.243947,:R_W_c0,False,D
+L5A-P042764,1,L5A-P042764-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,2993.189079,C,B,1.350000,:R_W_c0,False,D
+L5A-P042905,1,L5A-P042905-N_WE-1,main,N_WE,N_in,N_out,NW,NE,3002.146666,B,B,1.387034,:J_c0 :J_c1,False,D
+L5B-P000034,1,L5B-P000034-E_SN-1,main,E_SN,E_out,E_in,SE,NE,,D,B,1.382288,:J_c3 :J_c2,True,D
+L5B-P000163,1,L5B-P000163-E_SN-1,main,E_SN,E_out,E_in,SE,NE,,D,B,1.679397,:J_c3 :J_c2,True,D
+L5B-P000194,1,L5B-P000194-E_NS-1,main,E_NS,E_in,E_out,NE,SE,,D,B,1.489514,:J_c2 :J_c3,True,D
+L5B-P000198,1,L5B-P000198-E_SN-1,main,E_SN,E_out,E_in,SE,NE,,D,B,1.330149,:J_c3 :J_c2,True,D
+L5B-P000404,1,L5B-P000404-slip-S,slip,S_to_corner,foot_S_plaza,foot_S_corner,S_plaza,SE,3056.820260,A,B,1.576954,:R_S_c0,False,D
+L5B-P000404,2,L5B-P000404-E_SN-1,main,E_SN,foot_S_corner,foot_E_corner,SE,NE,3060.646940,A,A,1.570125,:J_c3 :J_c2,False,D
+L5B-P000404,3,L5B-P000404-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,3223.293733,A,B,1.308938,:R_E_c0,False,D
+L5B-P000588,1,L5B-P000588-W_SN-1,main,W_SN,W_in,W_out,SW,NW,3022.012154,C,B,1.232580,:J_c6 :J_c7,False,D
+L5B-P000670,1,L5B-P000670-W_NS-1,main,W_NS,W_out,W_in,NW,SW,,D,B,1.388258,:J_c7 :J_c6,True,D
+L5B-P000817,1,L5B-P000817-W_NS-1,main,W_NS,W_out,W_in,NW,SW,,D,B,1.341784,:J_c7 :J_c6,True,D
+L5B-P000990,1,L5B-P000990-S_EW-1,main,S_EW,S_in,S_out,SE,SW,,D,B,1.457588,:J_c4 :J_c5,True,D
+L5B-P000991,1,L5B-P000991-S_EW-1,main,S_EW,S_in,S_out,SE,SW,3047.147194,C,B,1.261916,:J_c4 :J_c5,False,D
+L5B-P001240,1,L5B-P001240-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3062.305709,C,B,1.350000,:R_W_c0,False,D
+L5B-P001265,1,L5B-P001265-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,3065.870951,A,B,1.350000,:R_E_c0,False,D
+L5B-P001305,1,L5B-P001305-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3065.709725,C,B,1.350000,:R_W_c0,False,D
+L5B-P001441,1,L5B-P001441-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,3065.778371,C,B,1.350000,:R_E_c0,False,D
+L5B-P001541,1,L5B-P001541-slip-E,slip,E_to_corner,foot_E_plaza,foot_E_corner,E_plaza,NE,3083.973154,A,B,1.350000,:R_E_c0,False,D
+L5B-P001575,1,L5B-P001575-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3087.747406,A,B,1.430921,:R_W_c0,False,D
+L5B-P001763,1,L5B-P001763-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3086.758689,A,B,1.350000,:R_W_c0,False,D
+L5B-P001937,1,L5B-P001937-N_WE-1,main,N_WE,N_in,N_out,NW,NE,3095.345833,B,B,1.387034,:J_c0 :J_c1,False,D
+L5B-P002221,1,L5B-P002221-slip-E,slip,E_to_sidewalk,foot_E_corner,foot_E_plaza,NE,E_plaza,3119.865285,A,B,1.415654,:R_E_c0,False,D
+L5B-P002276,1,L5B-P002276-N_EW-1,main,N_EW,N_out,N_in,NE,NW,3092.209757,C,B,1.356086,:J_c1 :J_c0,False,D
+L5B-P002386,1,L5B-P002386-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3138.414202,A,B,1.350000,:R_W_c0,False,D
+L5B-P002671,1,L5B-P002671-E_NS-1,main,E_NS,E_in,E_out,NE,SE,3152.158145,C,B,1.409834,:J_c2 :J_c3,False,D
+L5B-P003884,1,L5B-P003884-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3242.437336,A,B,1.480690,:R_W_c0,False,D
+L5B-P003889,1,L5B-P003889-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,3238.364858,C,B,1.350000,:R_W_c0,False,D
+L5B-P003909,1,L5B-P003909-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3242.479189,A,B,1.026426,:R_W_c0,False,D
+L5B-P004006,1,L5B-P004006-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3246.677695,A,B,1.475103,:R_W_c0,False,D
+L5B-P004048,1,L5B-P004048-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3248.355266,A,B,1.350000,:R_W_c0,False,D
+L5B-P004145,1,L5B-P004145-slip-W,slip,W_to_sidewalk,foot_W_corner,foot_W_plaza,SW,W_plaza,3255.801467,C,B,1.350000,:R_W_c0,False,D
+L5B-P004825,1,L5B-P004825-S_EW-1,main,S_EW,S_in,S_out,SE,SW,3274.566457,C,B,1.637404,:J_c4 :J_c5,False,D
+L5B-P004959,1,L5B-P004959-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,3329.949114,C,B,1.350000,:R_W_c0,False,D
+L5B-P005518,1,L5B-P005518-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,3383.100801,C,B,1.350000,:R_W_c0,False,D
+L5B-P007508,1,L5B-P007508-slip-W,slip,W_to_corner,foot_W_plaza,foot_W_corner,W_plaza,SW,3576.971897,A,B,1.608814,:R_W_c0,False,D

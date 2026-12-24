@@ -91,7 +91,7 @@ npm run build
 
 默认从 `~/Desktop/交通调查分析结果_v2` 读取原调查表。桌面目录不存在时，读取 `survey/raw/交通调查分析结果_v2`。可在同一个终端先运行 `export SURVEY_ROOT="/实际路径/交通调查分析结果_v2"`。生成后的 HTML 不依赖此路径。缺少原表或数量校验失败时，命令会报错。
 
-本地播放和常规构建使用[预处理后的周五视频轨迹](survey/friday/video.json.gz)，不需要 Python、SUMO 或视频文件。
+本地播放和常规构建使用[预处理后的周五视频轨迹](survey/friday/video.json.gz)，不需要 Python、SUMO 或视频文件。原 `simulation/friday/` 及 `npm run sumo:friday` 保留作历史参考，与当前首页的构建和播放无关。
 
 需要重新提取周五轨迹时，使用 Node.js 24 和 Python 3.11 以上版本。本机 `survey/raw/TrafficVision_L5_Friday/` 下保留 `tracks/vehicle_tracks.parquet`、`tracks/pedestrian_tracks.parquet`、镜头标定、过线和过街标注、道路几何及拟合信号表。这些原始文件不随 Git 分发。[数据读取脚本](survey/friday/evidence.py)和[轨迹生成脚本](survey/friday/build.py)列出所需文件。修改原始输入、首页道路定义或轨迹预处理脚本后，在项目根目录运行下列命令。
 

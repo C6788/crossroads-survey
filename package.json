@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "tracks:friday": "python3 -B survey/friday/build.py",
+    "sumo:friday": "python3 -B simulation/friday/build.py",
     "test": "npm run data && node scripts/test-replay.ts && node scripts/test-parts.ts && node scripts/test-friday.ts && node scripts/test-intersection.ts && node scripts/test-sumo.mjs && npm run test:control",
     "test:control": "node scripts/test-control.ts",
     "test:bridge": "python -m unittest discover -s bridge -p test_*.py",

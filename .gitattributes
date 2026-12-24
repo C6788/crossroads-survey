@@ -1,0 +1,11 @@
+# The Friday replay checks these files by SHA-256, including on Windows.
+src/intersection/roads.ts text eol=lf
+src/scene/lanes.ts text eol=lf
+src/scene/slip.ts text eol=lf
+survey/friday/*.py text eol=lf
+
+# Preserve original CSV and SUMO input bytes.
+survey/raw/**/*.csv -text
+simulation/friday/**/*.csv -text
+simulation/friday/**/*.xml -text
+simulation/friday/**/*.sumocfg -text

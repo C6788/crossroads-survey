@@ -25,7 +25,7 @@ const palette = [
   '#fafdfa',
   '#485362',
 ]
-const paintOptions: Record<VehicleType, string[]> = {
+export const paintOptions: Record<VehicleType, string[]> = {
   car: palette,
   bike: palette,
   covered: palette,

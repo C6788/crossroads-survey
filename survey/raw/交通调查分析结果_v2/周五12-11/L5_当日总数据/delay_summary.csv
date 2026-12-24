@@ -1,0 +1,5 @@
+﻿approach,sample_n,freeflow_s,mean_travel_s,mean_delay_s,LOS
+arm1,728,5.84,40.07,34.23,C
+arm2,187,3.96,18.72,14.76,B
+arm3,426,11.67,66.95,55.27,E
+arm4,243,2.92,37.27,34.35,C

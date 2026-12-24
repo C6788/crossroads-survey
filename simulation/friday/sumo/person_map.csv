@@ -1,0 +1,17 @@
+﻿direction,origin,destination,first_edge,last_edge,first_crossing,second_crossing,first_group,second_group,facility
+E_NS,NE,SE,E_in,E_out,:J_c2,:J_c3,ped_E,ped_E,main
+E_SN,SE,NE,E_out,E_in,:J_c3,:J_c2,ped_E,ped_E,main
+S_EW,SE,SW,S_in,S_out,:J_c4,:J_c5,ped_S_in,ped_S_out,main
+S_WE,SW,SE,S_out,S_in,:J_c5,:J_c4,ped_S_out,ped_S_in,main
+W_SN,SW,NW,W_in,W_out,:J_c6,:J_c7,ped_W,ped_W,main
+W_NS,NW,SW,W_out,W_in,:J_c7,:J_c6,ped_W,ped_W,main
+N_WE,NW,NE,N_in,N_out,:J_c0,:J_c1,ped_N_in,ped_N_out,main
+N_EW,NE,NW,N_out,N_in,:J_c1,:J_c0,ped_N_out,ped_N_in,main
+E_to_corner,E_plaza,NE,foot_E_plaza,foot_E_corner,:R_E_c0,,priority,,slip
+E_to_sidewalk,NE,E_plaza,foot_E_corner,foot_E_plaza,:R_E_c0,,priority,,slip
+S_to_corner,S_plaza,SE,foot_S_plaza,foot_S_corner,:R_S_c0,,priority,,slip
+S_to_sidewalk,SE,S_plaza,foot_S_corner,foot_S_plaza,:R_S_c0,,priority,,slip
+W_to_corner,W_plaza,SW,foot_W_plaza,foot_W_corner,:R_W_c0,,priority,,slip
+W_to_sidewalk,SW,W_plaza,foot_W_corner,foot_W_plaza,:R_W_c0,,priority,,slip
+N_to_corner,N_plaza,NW,foot_N_plaza,foot_N_corner,:R_N_c0,,priority,,slip
+N_to_sidewalk,NW,N_plaza,foot_N_corner,foot_N_plaza,:R_N_c0,,priority,,slip
