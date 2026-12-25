@@ -18,7 +18,7 @@ import {
 import { friday } from '../friday/source'
 import IntersectionView from '../intersection/IntersectionView.vue'
 import { createFridayPlayback } from '../friday/scene'
-import { signalAt, nextGreen, inGap, type Frame, type Visible } from '../friday/replay'
+import { signalAt, nextGreen, inGap, type Friday, type Frame, type Visible } from '../friday/replay'
 import Inspector from '../friday/Inspector.vue'
 import FridayInfo from '../friday/FridayInfo.vue'
 import FridayStats from '../friday/FridayStats.vue'
@@ -78,7 +78,7 @@ function finishPress(e: PointerEvent) {
   locked.value = start.id
 }
 const fridayPlayback = createFridayPlayback(friday)
-function videoFrame(time: number, dt: number, data: typeof friday) {
+function videoFrame(time: number, dt: number, data: Friday) {
   const chosen = locked.value ?? (cursor && !infoOpen.value ? pickAt(cursor.x, cursor.y) : null)
   if (!fridayStage) return
   const frame = fridayPlayback(data, time, chosen)

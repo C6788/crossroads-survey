@@ -124,7 +124,7 @@ const lanes = {
       }}
       辆按统计分配。
     </p>
-    <p>人工排队和延误记录见「成果分析」，沿用原调查口径。</p>
+    <p>「成果分析」使用同一相机时间轴，区间延误与停车时长分别统计。</p>
     <button class="explain" @click="$emit('info')">周五视频轨迹说明 <ArrowRight :size="16" /></button>
   </div>
 </template>

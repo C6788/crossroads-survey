@@ -68,7 +68,16 @@ async function main() {
       for (const day of ['周五','周日']) {
         await page.getByRole('button', { name: day, exact: true }).click()
         assert.equal(await direction.inputValue(), 'E')
-        assert.equal((await metrics())[0], day === '周日' ? '2,136 辆' : '3,236 辆')
+        if (day === '周五') {
+          assert.deepEqual((await metrics()).map(s => s.trim()),
+            ['3,333 辆', '3.60 km/h', '33.34 秒/车', '106.15 米', '963 辆', '85.18%'])
+          assert.match(await page.locator('.coverage').innerText(), /缺测约 95 秒/)
+          assert.match(await page.locator('.coverage').innerText(), /3,315 辆，配对 2,922 辆/)
+          if (i === 2) assert.equal(await page.getByLabel('东进口掉头9辆').count(), 1)
+        } else {
+          assert.equal((await metrics())[0], '2,136 辆')
+          assert.equal(await page.locator('.coverage').count(), 0)
+        }
         assert.equal(await page.locator('.charts canvas, .charts svg').count(), 2)
         assert.equal(await tabs.nth(i).getAttribute('class'), 'chosen')
       }

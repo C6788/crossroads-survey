@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cameraAnalysis } from '../src/friday/analysis.ts'
 import { createFridayPlayback } from '../src/friday/scene.ts'
 import { loadFridayReplay } from './friday-parts.ts'
 import {
@@ -20,7 +21,7 @@ const cars = data.agents.filter((a): a is Motor => a.body !== 'walk')
 const people = data.agents.filter((a): a is Walker => a.body === 'walk')
 const close = (actual: number, expected: number, tol = 0.001) =>
   assert.ok(Math.abs(actual - expected) <= tol, actual + ' ≠ ' + expected)
-assert.equal(data.version, 'L5-camera-1')
+assert.equal(data.version, 'L5-camera-2')
 assert.equal(data.stride, 12)
 assert.deepEqual(
   Object.keys(data.evidence)
@@ -281,11 +282,43 @@ close(nextGreen(data, 0, 'S'), 9.626667)
 assert.equal(nextGreen(data, 10, 'S'), 0)
 for (const phase of data.signals) assert.match(phase.walk, /^[01]{8}$/)
 
+// Independently tallied from the source camera entry/release tables.
+const dashboard = cameraAnalysis(data)
+const totals = dashboard.totals
+assert.deepEqual([totals.volume, totals.released, totals.n, totals.known], [3333, 3315, 2922, 2839])
+assert.deepEqual(totals.classes, [2207, 390, 671, 65])
+assert.deepEqual(totals.turns, [1819, 719, 765, 30])
+assert.equal(totals.coverage, '85.18%')
+close(totals.speed, 3.5983)
+close(totals.delay, 33.34015)
+close(totals.stopped, 25.41262)
+assert.equal(dashboard.minutes.reduce((sum, m) => sum + m.n, 0), 3333)
+close(dashboard.minutes.reduce((sum, m) => sum + m.seconds, 0), 3505.273333)
+assert.deepEqual(dashboard.minutes.slice(49, 51).map(m => m.n), [16, 5])
+assert.deepEqual([dashboard.peak, dashboard.peakLabel], [963, '17:34–17:49'])
+assert.deepEqual(dashboard.byDir.map(g => g.los), ['D', 'B', 'D', 'C'])
+assert.deepEqual(dashboard.byDir.map(g => g.n), [1101, 652, 744, 425])
+assert.deepEqual(dashboard.byDir.map(g => g.speed.toFixed(2)), ['3.94', '3.65', '3.61', '1.94'])
+assert.deepEqual(dashboard.byDir.map(g => g.delay.toFixed(2)), ['42.00', '12.63', '43.90', '24.21'])
+assert.equal(dashboard.longest, 106.15)
+for (const g of dashboard.byDir) {
+  assert.equal(g.turns.reduce((a, b) => a + b), g.volume)
+  assert.equal(g.classes.reduce((a, b) => a + b), g.volume)
+  for (const i of [0, 49, 50, 59]) {
+    let max = 0
+    for (let t = i * 60; t < (i + 1) * 60; t++) {
+      if (t < data.gap.start || t >= data.gap.end)
+        max = Math.max(max, get(data, t).queues.find(q => q.dir === g.dir)!.m)
+    }
+    close(dashboard.lengths.get(g.dir)![i]!, max, 0.00501)
+  }
+}
 const files = new Map<string, string>()
 const stream = loadFridayReplay(files)
 const { span, urls } = stream.stream!
 assert.equal(urls.length, 30)
 assert.equal(stream.tracks.length, 0)
+assert.deepEqual(cameraAnalysis(stream), dashboard)
 for (const [i, url] of urls.entries()) {
   const tracks = Object.assign([] as string[], JSON.parse(files.get(url)!))
   const part = { ...stream, tracks }

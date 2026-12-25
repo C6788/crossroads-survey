@@ -116,6 +116,10 @@ def motors(report):
             filled=event["turn_filled"] == "True",
             gate=gate,
             release=passed,
+            # Only use pairs observed within the same camera hour for analysis.
+            # The source also includes donor lags for unmatched entries.
+            sectionMetres=float(entry["gate_offset_est_m"]) if entry and release else None,
+            delayProxy=float(entry["delay_proxy_s"]) if entry and release else None,
             stopped=round(stopped, 3),
             stopSpans=intervals(tr),
             stopEstimated=estimated,
@@ -220,7 +224,7 @@ def main():
         )
     }
     data = dict(
-        version="L5-camera-1",
+        version="L5-camera-2",
         gap=dict(start=GAP_START, end=GAP_END),
         step=1,
         stride=STRIDE,

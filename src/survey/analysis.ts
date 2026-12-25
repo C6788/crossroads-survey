@@ -1,43 +1,44 @@
 import { computed } from 'vue'
-import { directions, intervals, round, summarize } from './index'
-import { homeReplay, sundayReplay } from './homeReplay'
+import { classes, directions, intervals, round, summarize, arm } from './index'
+import { sundayReplay } from './day'
 import { activeAt, queueAt } from './motion'
+import { friday } from '../friday/source'
+import { cameraAnalysis } from '../friday/analysis'
+
+const camera = computed(() => cameraAnalysis(friday))
 
 export const analysis = computed(() => {
-  const { rows: original, queues, video, manual } = homeReplay.value
-  // Only reclassify for analysis. Preserve the source records and replay.
-  const rows = original.map(r => r.turn === '掉头' ? { ...r, turn: null } : r)
   const sunday = sundayReplay.value
+  if (!sunday) return camera.value
+
+  // Sunday retains its original direction categories and full-clip LOS.
+  const rows = sunday.rows.map(r => r.turn === '掉头' ? { ...r, turn: null } : r)
   const minutes = intervals(rows, 1).map(bin => {
-    const seconds = sunday ? sunday.blocks.reduce((n, b) =>
-      n + Math.max(0, Math.min(bin.end, b.until) - Math.max(bin.start, b.from)), 0) : 60
+    const seconds = sunday.blocks.reduce((n, b) =>
+      n + Math.max(0, Math.min(bin.end, b.until) - Math.max(bin.start, b.from)), 0)
     return { ...bin, seconds }
   })
   const byDir = directions.map(dir => ({
     dir, ...summarize(rows.filter(r => r.dir === dir)),
+    los: sunday.video.find(r => r.approach === arm(dir))!.LOS,
   }))
-  // Keep the observed Friday cycles separate from Sunday replay minute maxima.
-  const queueLabels = sunday ? minutes.map(m => m.label)
-    : Array.from({length: Math.max(...queues.map(q => q.index))}, (_, i) => String(i + 1))
-  const lengths = new Map(directions.map(dir => [dir, queueLabels.map((_, i) =>
-    sunday ? 0 : queues.find(q => q.dir === dir && q.index === i + 1)?.max ?? null
-  )]))
-  if (sunday?.stream?.queues) {
+  const lengths = new Map(directions.map(dir => [dir, new Array<number>(60).fill(0)]))
+  if (sunday.stream?.queues) {
     for (const d of directions) lengths.set(d, sunday.stream.queues[d])
-  } else if (sunday) {
+  } else {
     for (let t = 0; t < 3600; t++) {
       const minute = Math.floor(t / 60)
       for (const q of queueAt(activeAt(sunday, t), t)) {
         const series = lengths.get(q.dir)!
-        series[minute] = Math.max(series[minute] ?? 0, round(q.m))
+        series[minute] = Math.max(series[minute], round(q.m))
       }
     }
   }
-  const maxima = byDir.map(g => Math.max(...lengths.get(g.dir)!.map(v => v ?? 0)))
   return {
-    rows, video, manual, minutes, byDir, queueLabels, lengths,
-    longest: Math.max(...maxima),
+    camera: false as const,
+    rows, minutes, byDir, lengths, classNames: classes,
+    longest: Math.max(...Array.from(lengths.values()).flat()),
     totals: summarize(rows),
-    peak: sunday ? null : Math.max(...intervals(rows, 15).map(b => b.n)),
+    peak: null,
   }
 })

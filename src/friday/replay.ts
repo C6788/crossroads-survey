@@ -40,6 +40,8 @@ export interface Motor extends Actor {
   src: 'A' | 'B' | 'C'
   gate: number | null
   release: number | null
+  sectionMetres: number | null
+  delayProxy: number | null
   stopped: number
   stopSpans: [number, number][]
   stopEstimated: boolean

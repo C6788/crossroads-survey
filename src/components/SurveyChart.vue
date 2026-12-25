@@ -2,20 +2,18 @@
 import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { init, use, type ECharts, type EChartsCoreOption } from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
+import { GridComponent, TooltipComponent, MarkAreaComponent, LegendComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
+import { friday } from '../friday/source'
 import { analysis } from '../survey/analysis'
 import {
-  classes,
+  clock,
   directions,
   names,
   moves,
-  mean,
   round,
-  inHour,
-  arm,
 } from '../survey'
-use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, MarkAreaComponent, LegendComponent, CanvasRenderer])
 const props = defineProps<{ kind: number; dir: string }>()
 const el = ref<HTMLDivElement>()
 const colors = ['#359ce5', '#7ab869', '#eeb647', '#ee815c', '#8272bf', '#48b7b0', '#ca7192']
@@ -24,9 +22,11 @@ const groups = computed(() => byDir.value.filter((g) => !props.dir || props.dir 
 const labels = ['0–5', '5–10', '10–15', '15–20', '20–25', '25–30', '≥30']
 const levels = 'ABCDEF'
 function diagram(): EChartsCoreOption {
-  const { rows, manual, video, minutes, lengths, queueLabels } = analysis.value
+  const { rows, minutes, lengths, camera, classNames } = analysis.value
   const n = props.kind,
     gs = groups.value
+  const timePlot = camera && (n === 0 || n === 8)
+  const gap = friday.gap
   const palette = gs.map((g) => colors[directions.indexOf(g.dir)])
   let labelsX = gs.map((g) => names[g.dir])
   let unit = '辆'
@@ -38,11 +38,27 @@ function diagram(): EChartsCoreOption {
     line = false,
     stack = false,
   ) {
+    // The 17:49 and 17:50 bins each have a short observed fragment.
+    // Plot each at its covered midpoint and break the line inside the gap.
+    const points = timePlot ? minutes.flatMap((m, i) => {
+      const start = i * 60, end = start + 60
+      const from = start >= gap.start && start < gap.end ? gap.end : start
+      const until = end > gap.start && end <= gap.end ? gap.start : end
+      const points = [{ value: [(from + until) / 120, data[i]], symbolSize: m.seconds < 60 ? 7 : 4 }]
+      if (start <= gap.start && gap.start < end) points.push({ value: [(gap.start + gap.end) / 120, null], symbolSize: 0 })
+      return points
+    }) : data
     series.push({
       type: line ? 'line' : 'bar',
       cursor: 'default',
       name,
-      data,
+      data: points,
+      markArea: timePlot && !series.length ? {
+        silent: true,
+        itemStyle: { color: '#f8bc663f' },
+        label: { color: '#944608', fontSize: 11 },
+        data: [[{ name: '缺测', xAxis: gap.start / 60 }, { xAxis: gap.end / 60 }]],
+      } : undefined,
       color,
       stack: stack ? '合计' : undefined,
       barMaxWidth: 52,
@@ -61,7 +77,7 @@ function diagram(): EChartsCoreOption {
   }
   if (n === 0 || n === 8) {
     const q = n === 8
-    labelsX = q ? queueLabels : minutes.map(b => b.label + (b.seconds > 0 && b.seconds < 60 ? '*' : ''))
+    labelsX = q ? minutes.map(b => b.label) : minutes.map(b => b.label + (b.seconds > 0 && b.seconds < 60 ? '*' : ''))
     if (q) unit = '米'
     gs.forEach((g, i) =>
       values(
@@ -85,11 +101,11 @@ function diagram(): EChartsCoreOption {
       itemStyle: { borderColor: '#fff', borderWidth: 2 },
       label: { formatter: '{d}%', color: '#444' },
       minShowLabelAngle: 9,
-      data: classes.map((name, i) => ({ name, value: gs.reduce((a, g) => a + g.classes[i], 0) })),
+      data: classNames.map((name, i) => ({ name, value: gs.reduce((a, g) => a + g.classes[i], 0) })),
     })
   } else if (n === 3 || n === 5) {
     if (n === 5) unit = '%'
-    const cats = n === 3 ? classes : [...flowMoves, '未知']
+    const cats = n === 3 ? classNames : camera ? moves : [...moves.slice(0, 3), '未知']
     cats.forEach((c, i) =>
       values(
         c,
@@ -109,19 +125,10 @@ function diagram(): EChartsCoreOption {
     )
   } else if (n === 10) {
     unit = '秒 / 车'
-    values(
-      '视频',
-      gs.map((g) => round(g.delay)),
-      colors[0],
-    )
-    if (manual.length) values(
-      '人工',
-      gs.map((g) => {
-        const a = manual.filter((r) => r.dir === g.dir && inHour(r.time))
-        return a.length ? round(mean(a.map((r) => r.delay))) : null
-      }),
-      colors[2],
-    )
+    values(camera ? '估算延误' : '视频', gs.map(g => round(g.delay)), colors[0])
+    if (camera) {
+      values('可见停车时长', gs.map(g => 'stopped' in g ? round(g.stopped) : null), colors[2])
+    }
   } else {
     if (n === 7) unit = 'km/h'
     if (n === 9) unit = '米'
@@ -134,7 +141,7 @@ function diagram(): EChartsCoreOption {
           : n === 9
             ? Math.max(...lengths.get(g.dir)!.map(v => v ?? 0))
             : n === 11
-              ? levels.indexOf(video.find((r) => r.approach === arm(g.dir))!.LOS) + 1
+              ? levels.indexOf(g.los) + 1
               : g.volume,
       ),
       undefined,
@@ -148,6 +155,16 @@ function diagram(): EChartsCoreOption {
     tooltip: {
       trigger: pie || n === 11 ? 'item' : 'axis',
       confine: true,
+      ...(timePlot ? {
+        formatter: (items: { value: [number, number | null]; marker: string; seriesName: string }[]) => {
+          const minute = Math.floor(items[0].value[0])
+          const bin = minutes[minute]
+          if (items[0].value[1] == null) return '17:49:16.273–17:50:51 · 视频缺测'
+          const duration = bin.seconds < 60 ? ' · 仅覆盖 ' + round(bin.seconds) + ' 秒' : ''
+          return [bin.label + duration, ...items.map(item =>
+            item.marker + item.seriesName + '　' + item.value[1] + ' ' + unit)].join('<br>')
+        },
+      } : {}),
       ...(n === 11
         ? { formatter: (p: { name: string; value: number }) => p.name + ' · ' + levels[p.value - 1] + ' 级' }
         : {}),
@@ -163,7 +180,11 @@ function diagram(): EChartsCoreOption {
     ...(!pie
       ? {
           grid: { left: 48, right: 23, top: 48, bottom: series.length > 1 ? 62 : 38 },
-          xAxis: {
+          xAxis: timePlot ? {
+            type: 'value', min: 0, max: 60, interval: 10,
+            axisLabel: { formatter: (v: number) => clock(v * 60).slice(0, 5), color: '#667480', hideOverlap: true },
+            axisTick: { show: false }, splitLine: { show: false },
+          } : {
             type: 'category',
             data: labelsX,
             axisTick: { show: false },
@@ -206,14 +227,15 @@ const flowPaths = [
   'M 195 260 L 195 59',
   'M 176 260 L 176 192 Q 176 135 119 135 L 72 135',
   'M 213 260 Q 213 186 287 186',
+  'M 158 260 L 158 224 C 158 202 132 202 132 224 L 132 251',
 ]
-const flowMoves = moves.slice(0, flowPaths.length)
+const flowMoves = computed(() => analysis.value.camera ? moves : moves.slice(0, 3))
 const angle = { S: 0, W: 90, N: 180, E: 270 }
 const hover = ref('')
 </script>
 <template>
   <div v-if="kind === 4" class="flowchart">
-    <svg viewBox="0 0 360 310" role="img" aria-label="按进口绘制的直行、左转和右转数量">
+    <svg viewBox="0 0 360 310" role="img" :aria-label="analysis.camera ? '按进口绘制的直行、左转、右转和掉头数量' : '按进口绘制的直行、左转和右转数量'">
       <path
         fill="#f1f4f5"
         d="M100 43H236V86Q236 104 254 104H302V210H254Q236 210 236 228V270H100V228Q100 210 82 210H48V104H82Q100 104 100 86Z"
@@ -259,11 +281,11 @@ const hover = ref('')
           font-weight="600"
         >
           {{ names[g.dir] }}
-          <tspan :x="[326, 176, 28, 176][i]" dy="15">{{ g.known }}</tspan>
+          <tspan :x="[326, 176, 28, 176][i]" dy="15">{{ analysis.camera ? g.volume : g.known }}</tspan>
         </text>
       </g>
     </svg>
-    <small>{{ hover || '箭头宽度表示已识别流量' }}</small>
+    <small>{{ hover || (analysis.camera ? '箭头宽度表示各转向车流量，含补全' : '箭头宽度表示已识别流量') }}</small>
   </div>
   <div v-else class="plot" ref="el"></div>
 </template>
