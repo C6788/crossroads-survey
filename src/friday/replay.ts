@@ -18,6 +18,7 @@ export const quality = {
   footway: 256,
 } as const
 interface Phase {
+  start: number
   end: number
   motorEnd: number
   dir: Direction
@@ -64,6 +65,7 @@ export interface Walker extends Actor {
 }
 export type Agent = Motor | Walker
 export interface Friday {
+  gap: { start: number; end: number }
   agents: Agent[]
   tracks: string[]
   sizes: Record<CarBody, [number, number]>
@@ -95,8 +97,13 @@ export interface Friday {
   stream?: { urls: string[]; span: number }
 }
 
+export function inGap(data: Friday, t: number) {
+  return t >= data.gap.start && t < data.gap.end
+}
+
 export function signalAt(data: Friday, t: number) {
-  const phase = data.signals.find((p) => t < p.end) ?? data.signals[data.signals.length - 1]
+  const phase = t === 3600 ? data.signals.at(-1) : data.signals.find((p) => p.start <= t && t < p.end)
+  if (!phase) return null
   const light = phase.light === 'all_red' ? 'red' : phase.light === 'yellow' ? 'amber' : 'green'
   return {
     ...phase,
@@ -106,10 +113,10 @@ export function signalAt(data: Friday, t: number) {
   } as const
 }
 export function nextGreen(data: Friday, t: number, dir: Direction) {
-  let start = 0
+  if (inGap(data, t)) return Infinity
   for (const p of data.signals) {
-    if (p.end > t && p.dir === dir && p.light === 'green') return Math.max(start - t, 0)
-    start = p.end
+    if (t < data.gap.start && p.start >= data.gap.end) break
+    if (p.end > t && p.dir === dir && p.light === 'green') return Math.max(p.start - t, 0)
   }
   return Infinity
 }
@@ -277,6 +284,8 @@ export function createPlayer(source: Friday) {
     for (let j = Math.floor(start / 10); j < buckets.length && j * 10 < end; j++) buckets[j].push(i)
   })
   return (data: Friday, t: number) => {
+    // 17:00 falls between frames. Show the first in-hour exposure at the origin.
+    const sampleTime = Math.max(t, source.agents[0].start)
     const visible: Visible[] = []
     const queues = bearings.map((dir) => ({
       dir,
@@ -293,13 +302,13 @@ export function createPlayer(source: Friday) {
       walking = 0
     for (const index of buckets[Math.min(359, Math.floor(t / 10))] ?? []) {
       const agent = data.agents[index]
-      if (t < agent.start || (t >= agent.end && !(t === 3600 && agent.end === 3600))) continue
+      if (sampleTime < agent.start || (t >= agent.end && !(t === 3600 && agent.end === 3600))) continue
       let track = decoded.get(index)
       if (!track) {
         track = decode(data.tracks[index], agent)
         decoded.set(index, track)
       }
-      const pose = sample(track, t - agent.start)
+      const pose = sample(track, sampleTime - agent.start)
       const size = agent.body === 'walk' ? pedestrianSize : data.sizes[agent.body]
       const item: Visible = { agent, pose, index, size, track, gap: null }
       visible.push(item)

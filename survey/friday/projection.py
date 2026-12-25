@@ -101,7 +101,7 @@ def outlet_crossing(tr, entry, ref, lines):
         d = lines[arm] - (lateral_m - d)
     # Interpolate the signed gate distance on the original camera clock.
     t = tr["t"]
-    crossing = np.flatnonzero((d[:-1] > 0) & (d[1:] <= 0) & (t[1:] >= float(entry["t_project_s"])))
+    crossing = np.flatnonzero((d[:-1] > 0) & (d[1:] <= 0) & (t[1:] >= float(entry["t_camera_s"])))
     if not len(crossing):
         return None
     k = crossing[0]
@@ -115,7 +115,7 @@ def outlet_crossing(tr, entry, ref, lines):
     return {
         **entry,
         "lane": entry["late_lane"] or entry["lane"],
-        "t_project_s": passed,
+        "t_camera_s": passed,
         "exit_t_clip_s": exit_time,
     }
 
@@ -311,9 +311,9 @@ def car(tr, entry, release, ref, lines, exit_lane):
     travel = station(tr, d, lat, road, slip)
     # Preserve the physical video crossing time; fit the measured progression
     # to the display arc length rather than advancing it with a model speed.
-    passed = float(release["t_project_s"]) if release else None
+    passed = float(release["t_camera_s"]) if release else None
     if slip:
-        gate = float(entry["t_project_s"]) if entry else None
+        gate = float(entry["t_camera_s"]) if entry else None
         travel = right_progress(tr, travel, gate, passed)
     if passed is not None:
         s = travel - np.interp(passed, t, travel)

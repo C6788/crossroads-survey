@@ -3,6 +3,9 @@ import Dialog from '../components/Dialog.vue'
 import { CarFront, Footprints } from 'lucide-vue-next'
 import { friday } from './source'
 const r = friday.report
+const entries = friday.agents.filter(a => a.body !== 'walk' && a.gate !== null)
+const inferred = entries.filter(a => a.body !== 'walk' && a.filled && a.src === 'B').length
+const allocated = entries.filter(a => a.body !== 'walk' && a.src === 'C').length
 defineEmits<{ close: []; example: [id: string, t: number] }>()
 </script>
 
@@ -10,11 +13,11 @@ defineEmits<{ close: []; example: [id: string, t: number] }>()
   <Dialog title="周五视频轨迹复现" @close="$emit('close')">
     <p>悬停查看人车数据，点击锁定后可跟随。拖动时间轴或调整倍速，数据和车轮会跟着画面一起变化。</p>
     <div class="examples">
-      <button class="primary" @click="$emit('example', 'L5A-V000007', 26)">
-        <CarFront :size="17" />看车辆左转 · 17:00:26
+      <button class="primary" @click="$emit('example', 'L5A-V000264', 44)">
+        <CarFront :size="17" />看车辆左转 · 17:00:44
       </button>
-      <button class="primary" @click="$emit('example', 'L5A-P000153', 65)">
-        <Footprints :size="17" />看行人过街 · 17:01:05
+      <button class="primary" @click="$emit('example', 'L5A-P000153', 11)">
+        <Footprints :size="17" />看行人过街 · 17:00:11
       </button>
     </div>
     <p>
@@ -22,9 +25,13 @@ defineEmits<{ close: []; example: [id: string, t: number] }>()
       画面重叠不能证明现场发生碰撞。无法可靠接续时，轨迹在最后一次观测处结束。
     </p>
     <p>
-      <b>视频记录</b>　17:50:10 从 L5A 切换到 L5B。上游驶入 {{ r.entries.toLocaleString() }} 辆，路口过线
-      {{ r.releases.toLocaleString() }} 辆，两处配对 {{ r.linked.toLocaleString() }} 辆。上游有 301
-      条转向由轨迹或车道补判，220 条按比例分配。
+      <b>相机时间</b>　按原片创建时间推算，L5A 从片内第 54 秒开始回放，L5B 于 17:50:51 开始。
+      17:49:16.273–17:50:51 缺少视频，约 95 秒。缺测期间不补车、不推算信号，累计统计只覆盖有视频的 58 分 25 秒。相机时间未经现场校时。
+    </p>
+    <p>
+      <b>视频记录</b>　上游驶入 {{ r.entries.toLocaleString() }} 辆，路口过线
+      {{ r.releases.toLocaleString() }} 辆，两处配对 {{ r.linked.toLocaleString() }} 辆。上游有 {{ inferred }}
+      条转向由轨迹或车道补判，{{ allocated }} 条按比例分配。
     </p>
     <p>
       <b>轨迹接续</b>　按车型、颜色、时间、位置和方向自动匹配 {{ r.linkCandidates }} 段出口记录， 其中

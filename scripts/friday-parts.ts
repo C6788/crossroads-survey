@@ -7,7 +7,7 @@ import type { Friday } from '../src/friday/replay.ts'
 export function loadFridayReplay(files?: Map<string, string>) {
   const data: Friday = JSON.parse(gunzipSync(readFileSync('survey/friday/video.json.gz')).toString())
   if (
-    data.version !== 'L5-video-2' ||
+    data.version !== 'L5-camera-1' ||
     data.step !== 1 ||
     data.stride !== 12 ||
     data.agents.length !== data.tracks.length

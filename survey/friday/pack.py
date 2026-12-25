@@ -86,10 +86,10 @@ def pack(tr, x, y, d, lanes, metadata):
         raise ValueError("nonfinite track " + metadata["id"])
     table = np.rint(table).astype(np.int32)
     # The last exposure is displayed until its own clip boundary. Do not
-    # flash an empty road between clips or erase the final frame at 18:00.
+    # extend into the gap. The last L5A exposure lasts four 24 Hz ticks.
     end = float(t[-1])
     cutoff = span(metadata["id"])[1]
-    if 0 < cutoff - end < 0.1:
+    if 0 < cutoff - end <= 4 / 24 + 1e-5:
         end = float(cutoff)
         tick = round(1000 * (end - t[0]))
         if tick > table[-1, 0]:

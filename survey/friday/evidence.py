@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "survey/raw/TrafficVision_L5_Friday"
 OUTPUT = ROOT / "survey/friday/video.json.gz"
 SOURCES = {}
-SEAM = 3010
+GAP_START = 2956.273333  # End of L5A relative to 17:00, from the last exposure.
+GAP_END = 3051  # L5B begins at 17:50:51.
 END = 3600
 
 
@@ -52,10 +53,13 @@ for arm, road in ROADS.items():
 
 def signals():
     out = []
-    for row in rows("input/project/signals_fit.csv"):
+    for row in rows("input/camera/signals_fit.csv"):
         assert row["independent_right"] == "yield_uncontrolled"
         start, end = float(row["start_s"]), float(row["end_s"])
-        assert abs((out[-1]["end"] if out else 0) - start) < 0.00001
+        previous = out[-1]["end"] if out else 0
+        assert row["clock"] == "camera"
+        assert end <= GAP_START or start >= GAP_END
+        assert abs(previous - start) < 1e-5 or (previous, start) == (GAP_START, GAP_END)
         # Two pedestrian half-crossings per arm, in N E S W order.
         state = "".join(
             "1" if row["ped_" + d + (suffix if d in "NS" else "")] == "permitted" else "0"
@@ -64,6 +68,7 @@ def signals():
         )
         out.append(
             dict(
+                start=start,
                 end=end,
                 motorEnd=end,
                 dir=row["phase_arm"],
@@ -74,7 +79,7 @@ def signals():
         )
     assert out[-1]["end"] == END
     for p, q in zip(out[-2::-1], out[:0:-1]):
-        if p["dir"] == q["dir"] and p["light"] == q["light"] and p["end"] != SEAM:
+        if p["dir"] == q["dir"] and p["light"] == q["light"] and p["end"] == q["start"]:
             p["motorEnd"] = q["motorEnd"]
     return out
 
@@ -93,11 +98,11 @@ def load(kind, keys):
     raw = read("tracks/" + kind + "_tracks.parquet")
     data = db.execute(
         """
-       SELECT journey_id, frame_id, t_project_s AS t, smooth_x, smooth_y,
+       SELECT journey_id, frame_id, t_camera_s AS t, smooth_x, smooth_y,
               east_m_est AS east, north_m_est AS north, speed_est_mps AS speed,
               heading_deg_est AS heading, confidence, top_r, top_g, top_b, mid_r, mid_g, mid_b, class_inferred
        FROM read_parquet(?) SEMI JOIN roster USING (journey_id)
-       ORDER BY journey_id, t_project_s, frame_id
+       ORDER BY journey_id, t_camera_s, frame_id
     """,
         [str(raw)],
     ).fetchnumpy()
@@ -134,11 +139,11 @@ def load(kind, keys):
 
 
 def offset(key):
-    return 0 if key.startswith("L5A-") else SEAM
+    return -54 if key.startswith("L5A-") else GAP_END
 
 
 def span(key):
-    return (0, SEAM) if not offset(key) else (SEAM, END)
+    return (0, GAP_START) if key.startswith("L5A-") else (GAP_END, END)
 
 
 def project(row, column):

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { ArrowRight, LocateFixed, X } from 'lucide-vue-next'
 import { clock, names, type Direction } from '../survey/types'
 import { friday } from './source'
-import { bodies, turns, type Frame, type Motor } from './replay'
+import { bodies, turns, inGap, type Frame, type Motor } from './replay'
 
 const props = defineProps<{
   time: number
@@ -11,7 +11,21 @@ const props = defineProps<{
   frame: Frame
   countdown: string
 }>()
-defineEmits<{ close: []; follow: []; info: []; select: [dir: Direction] }>()
+defineEmits<{ close: []; resume: []; follow: []; info: []; select: [dir: Direction] }>()
+const missing = computed(() => inGap(friday, props.time))
+// At the last/first refresh of a clip, truncated stop intervals can
+// leave all four queues empty even with vehicles still on screen.
+const queueUnavailable = computed(() => {
+  if (missing.value) return true
+  const nearEdge = Math.min(
+    Math.abs(props.time - friday.gap.start),
+    Math.abs(props.time - friday.gap.end),
+    3600 - props.time,
+  ) < 0.5
+  return nearEdge && props.frame.queues.every(q => q.n === 0)
+})
+const partialMinute = computed(() => props.time < 60 ||
+  (props.time >= friday.gap.start && props.time < friday.gap.end + 60))
 const cars = friday.agents.filter((a): a is Motor => a.body !== 'walk')
 const incoming = computed(() => cars.filter((a) => !props.selected || a.arm === props.selected))
 const seen = computed(() => incoming.value.filter((a) => a.gate !== null && a.gate <= props.time))
@@ -46,19 +60,26 @@ const lanes = {
       <h2>{{ selected ? names[selected] : '全路口' }} · {{ clock(time) }}</h2>
       <button class="icon-btn" aria-label="返回全景" @click="$emit('close')"><X /></button>
     </div>
-    <div v-if="selected" class="subline">{{ lanes[selected] }}<br />主路拟合信号 · {{ countdown }}</div>
-    <h3>视频识别 · 上游断面</h3>
+    <div v-if="selected" class="subline">{{ lanes[selected] }}<br />{{ missing ? '主路信号缺测' : '主路拟合信号 · ' + countdown }}</div>
+    <div v-if="missing" class="gap-summary">
+      <b>相机缺测约 95 秒</b> · 17:49:16.273–17:50:51
+      <p>累计值保留至缺测前。当前车流、排队和信号未知。</p>
+      <button class="link" @click="$emit('resume')">跳至 17:50:51 继续查看 →</button>
+    </div>
+    <p v-else-if="time >= friday.gap.end" class="gap-summary">累计值仅含有视频的时段，已排除约 95 秒缺测。</p>
+    <h3>相机时间 · 上游断面</h3>
     <div class="metrics">
       <div>
         累计过线<strong>{{ seen.length }} <small>辆</small></strong>
       </div>
       <div>
-        近 60 秒<strong>{{ recent }} <small>辆</small></strong>
+        近 60 秒<strong v-if="partialMinute" class="partial">{{ time < 60 ? '不足 60 秒' : '含缺测' }}</strong>
+        <strong v-else>{{ recent }} <small>辆</small></strong>
       </div>
     </div>
     <div class="heading">
       <h3>视频排队估计</h3>
-      <button v-if="selected" class="link" :disabled="!queues[0]?.n" @click="$emit('follow')">
+      <button v-if="selected && !queueUnavailable" class="link" :disabled="!queues[0]?.n" @click="$emit('follow')">
         <LocateFixed :size="15" />查看队尾
       </button>
     </div>
@@ -69,13 +90,18 @@ const lanes = {
       :aria-label="names[q.dir] + '排队'"
       @click="$emit('select', q.dir)"
     >
-      <span>{{ names[q.dir] }}</span><span>{{ q.n }} 辆</span><b>{{ q.m.toFixed(1) }} m</b>
-      <i><em :style="{ width: (q.m / scale) * 100 + '%' }" /></i>
+      <span>{{ names[q.dir] }}</span>
+      <template v-if="queueUnavailable"><span>{{ missing ? '缺测' : '片段边界' }}</span><b>—</b></template>
+      <template v-else>
+        <span>{{ q.n }} 辆</span><b>{{ q.m.toFixed(1) }} m</b>
+        <i><em :style="{ width: (q.m / scale) * 100 + '%' }" /></i>
+      </template>
     </button>
-    <div class="axis">
+    <div v-if="!queueUnavailable" class="axis">
       <span>0 m</span><span>{{ scale / 2 }} m</span><span>{{ scale }} m</span>
     </div>
-    <p>按视频可见的停车车辆估算至最远车尾。缺少停车记录时，要求速度连续至少 1 秒低于 0.5 m/s，并核对位移。</p>
+    <p v-if="!queueUnavailable">按视频可见的停车车辆估算至最远车尾。缺少停车记录时，要求速度连续至少 1 秒低于 0.5 m/s，并核对位移。</p>
+    <p v-else-if="!missing">片段边界的连续停车记录不足，暂不显示排队估计。</p>
     <div class="pair">
       累计过停止线或让行线 <b>{{ released.length }} 辆</b>
     </div>
@@ -83,7 +109,7 @@ const lanes = {
       过线车辆可见平均停车时长 <b>{{ released.length ? delay.toFixed(1) + ' s' : '—' }}</b>
     </div>
     <div v-if="!selected" class="pair">
-      当前可见轨迹 <b>{{ frame.cars }} 辆 · {{ frame.people }} 人</b>
+      当前可见轨迹 <b v-if="missing">缺测</b><b v-else>{{ frame.cars }} 辆 · {{ frame.people }} 人</b>
     </div>
     <p>接续出口轨迹不重复计数。停车时长按上游断面至过线的区间计算，仅拍到过线时按镜头内的停车估计。</p>
     <h3>车型与转向 · 含补全</h3>
@@ -98,7 +124,7 @@ const lanes = {
       }}
       辆按统计分配。
     </p>
-    <slot />
+    <p>人工排队和延误记录见「成果分析」，沿用原调查口径。</p>
     <button class="explain" @click="$emit('info')">周五视频轨迹说明 <ArrowRight :size="16" /></button>
   </div>
 </template>
@@ -208,4 +234,14 @@ small {
   border-radius: 10px;
   margin-top: 1em;
 }
+.gap-summary {
+  background: #fff3dc;
+  color: #87450d;
+  padding: .75em;
+  border-radius: 10px;
+  font-size: .9em;
+  margin-top: .7em;
+}
+.gap-summary p { font-size: 1em; color: inherit; }
+.partial { font-size: 1.12em; line-height: 2; }
 </style>

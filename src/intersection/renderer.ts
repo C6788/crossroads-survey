@@ -22,7 +22,9 @@ function content(scene: Scene) {
     drawActors(frame)
     const item = highlight?.index == null ? undefined : frame.visible.find((v) => v.index === highlight.index)
     marker(item, frame)
-    arms.forEach(({ heads, pedestrian }, i) => {
+    arms.forEach(({ arm, heads, pedestrian }, i) => {
+      arm.visible = frame.lights !== null
+      if (!frame.lights) return
       const state = frame.lights[bearings[i]]
       heads[0](state.left)
       heads[1](state.straight)

@@ -45,7 +45,7 @@ export interface IntersectionFrame {
   time: number
   visible: RenderActor[]
   queues: Queue[]
-  lights: Lights
+  lights: Lights | null
   // A source can supply history for the selected actor only. No access to
   // the whole dataset or a page-specific playback clock is needed to draw.
   trace?: (time: number) => Placement

@@ -18,7 +18,7 @@ import {
 import { friday } from '../friday/source'
 import IntersectionView from '../intersection/IntersectionView.vue'
 import { createFridayPlayback } from '../friday/scene'
-import { signalAt, nextGreen, type Frame, type Visible } from '../friday/replay'
+import { signalAt, nextGreen, inGap, type Frame, type Visible } from '../friday/replay'
 import Inspector from '../friday/Inspector.vue'
 import FridayInfo from '../friday/FridayInfo.vue'
 import FridayStats from '../friday/FridayStats.vue'
@@ -37,11 +37,13 @@ import {
   moves,
   fmt,
   mean,
-  inHour,
   type Direction,
 } from '../survey'
 import { queueAt, stoppedSeconds } from '../survey/motion'
-const anomaly = { id: 'L5A-V008049', start: 36 * 60 + 33, freeze: 36 * 60 + 36 }
+const anomaly = { id: 'L5A-V008049', start: 35 * 60 + 39, freeze: 35 * 60 + 42 }
+const gap = friday.gap
+const gapLabel = '17:49:16.273–17:50:51'
+const gapSeconds = Math.round(gap.end - gap.start)
 let showingAnomaly = false
 const useR2 = ref(false)
 const locked = ref<number | null>(null)
@@ -113,6 +115,7 @@ const yielding = computed(() =>
   survey.value.yields.find((e) => e.walkers.length && e.start <= now.value && e.end > now.value),
 )
 const sundayPhase = computed(() => signal(survey.value, now.value))
+const missing = computed(() => !isSunday.value && inGap(friday, now.value))
 const fridayPhase = computed(() => signalAt(friday, now.value))
 const phase = computed(() => isSunday.value ? sundayPhase.value : fridayPhase.value)
 const status = shallowRef(queueAt([], 0))
@@ -160,14 +163,10 @@ const reference = computed(
       .filter((q) => q.dir === selected.value && q.aligned !== null)
       .sort((a, b) => Math.abs(a.aligned! - now.value) - Math.abs(b.aligned! - now.value))[0],
 )
-const sample = computed(() =>
-  survey.value.manual.filter(
-    (v) => inHour(v.time) && v.time <= now.value && (!selected.value || v.dir === selected.value),
-  ),
-)
 const countdown = computed(() => {
   const p = phase.value,
     d = selected.value
+  if (!p) return '缺测'
   if ((d && d !== p.w.direction) || (p.light === 'red' && d)) {
     const n = isSunday.value ? waitFor(survey.value, d!, now.value) : nextGreen(friday, now.value, d!)
     return '红灯' + (Number.isFinite(n) ? ' ' + Math.ceil(n) + ' s' : '')
@@ -266,7 +265,8 @@ function frame(stamp: number) {
   const snapshot = 'agents' in data ? videoFrame(elapsed, delta, data) : undefined
   const next = 'agents' in data ? snapshot?.queues : sundayStage?.draw(elapsed, delta, data)
   const ticks = isSunday.value ? 1 : 2
-  if (Math.floor(elapsed * ticks) !== Math.floor(painted * ticks) ||
+  if ((!isSunday.value && inGap(friday, elapsed) !== missing.value) ||
+      Math.floor(elapsed * ticks) !== Math.floor(painted * ticks) ||
       (visible.value && Math.abs(elapsed - painted) >= 0.2) ||
       (!playing.value && painted !== elapsed)) {
     now.value = painted = elapsed
@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <main class="home" :data-scene="isSunday ? 'sunday' : useR2 ? 'r2' : 'classic'" :aria-busy="waiting" :data-replay-ready="!waiting && !unavailable">
+  <main class="home" :class="{ missing }" :data-scene="isSunday ? 'sunday' : useR2 ? 'r2' : 'classic'" :aria-busy="waiting" :data-replay-ready="!waiting && !unavailable">
     <div v-if="waiting && !unavailable" class="buffer-message card" role="status">
       <button v-if="failed" @click="buffer.retry">加载失败，点击重试</button>
       <span v-else>正在缓冲 {{ clock(now) }} 的回放…</span>
@@ -438,13 +438,19 @@ onBeforeUnmount(() => {
       @close="infoOpen = false"
       @jump="jumpToBlock"
     />
+    <div v-if="missing && !waiting && !unavailable && !visible" class="gap-notice card">
+      <strong role="status">相机缺测约 {{ gapSeconds }} 秒</strong>
+      <span>{{ gapLabel }}</span>
+      <span>此段无视频，车流和信号未知</span>
+      <button @click="seek(gap.end, playing)">跳至 17:50:51 <ArrowRight :size="15" /></button>
+    </div>
     <div v-show="!waiting" ref="tail" class="tail" hidden></div>
     <div ref="labels" v-show="!visible && !unavailable && !waiting && !following">
       <button
         v-for="dir in bearings"
         :key="dir"
         class="pin"
-        :class="phase.w.direction === dir ? phase.light : ''"
+        :class="phase?.w.direction === dir ? phase.light : ''"
         @click="select(dir)"
       >
         {{ names[dir] }}
@@ -454,7 +460,7 @@ onBeforeUnmount(() => {
       <template v-if="!visible">
         <button v-show="locked === null" class="widget live" @click="live = true">
           <ChartNoAxesColumn class="small-icon" />实时数据统计
-          <div class="bars">
+          <div v-if="!missing" class="bars">
             <i v-for="q in status" :key="q.dir" :style="{ height: Math.min(100, Math.max(6, q.m / 2)) + '%' }"></i>
           </div>
         </button>
@@ -473,15 +479,8 @@ onBeforeUnmount(() => {
           @select="select"
           @follow="stage?.queueView()"
           @info="infoOpen = true"
-        >
-          <p v-if="selected && reference">
-            原调查人工排队记录 · 第 {{ reference.index }} 周期
-            {{ reference.time == null ? '（时刻推算）' : clock(reference.time) }} · {{ reference.max }} m
-          </p>
-          <p v-if="sample.length">
-            原调查人工平均延误 · {{ sample.length }} 辆 · {{ fmt(mean(sample.map((v) => v.delay))) }} s
-          </p>
-        </FridayStats>
+          @resume="seek(gap.end, playing)"
+        />
       </aside>
       <aside v-else v-show="!waiting" class="detail card">
         <div class="heading">
@@ -567,10 +566,11 @@ onBeforeUnmount(() => {
           <strong>{{
             now === 3600
               ? '回放结束'
+              : !phase ? '视频缺测'
               : names[phase.w.direction] + ' · ' + lightNames[phase.light] + ' ' + phase.left + ' s'
           }}</strong>
           <div>
-            <i class="lamp" :class="phase.light"></i>
+            <i v-if="phase" class="lamp" :class="phase.light"></i>
             <span v-if="isSunday" :class="{ inferred: !block }">
               {{ block ? block.name + ' 视频拟合' : now === 3600 ? '周日拟合' : '空档推算' }} ·
               {{
@@ -582,7 +582,7 @@ onBeforeUnmount(() => {
               }}
             </span>
             <button v-else class="friday-info" title="周五视频轨迹说明" @click="infoOpen = true">
-              {{ useR2 ? 'R2' : now >= 3010 ? 'L5B' : 'L5A' }} · 视频复现
+              {{ missing ? '约 95 秒' : now >= gap.end ? 'L5B' : 'L5A' }} · 相机时间
             </button>
           </div>
         </div>
@@ -607,7 +607,7 @@ onBeforeUnmount(() => {
             <input
               type="range"
               aria-label="调查时间轴"
-              :aria-valuetext="clock(now)"
+              :aria-valuetext="clock(now) + (missing ? ' 相机缺测' : '')"
               :value="now"
               min="0"
               max="3600"
@@ -635,13 +635,17 @@ onBeforeUnmount(() => {
               >
                 异常片段
               </button>
+              <div class="camera-rail" aria-hidden="true">
+                <i :style="{ left: gap.start / 36 + '%', width: (gap.end - gap.start) / 36 + '%' }"></i>
+              </div>
               <button
-                title="17:50:10 · 切换到 L5B"
-                :style="{ left: 3010 / 36 + '%' }"
-                @click="seek(3010)"
-              >
-                L5B
-              </button>
+                class="gap-marker"
+                :class="{ active: missing }"
+                :title="gapLabel + ' · 相机缺测约 95 秒'"
+                :style="{ left: (gap.start + gap.end) / 72 + '%' }"
+                @click="seek(gap.start)"
+              >缺测 95秒</button>
+              <button class="clip-b" title="17:50:51 · 切换到 L5B" @click="seek(gap.end)">L5B</button>
             </template>
           </div>
           <button class="icon-btn skip" title="快进 5 秒" aria-label="快进 5 秒" @click="seek(elapsed + 5, playing)">
@@ -1054,12 +1058,13 @@ canvas.pending { opacity: 0.3; }
 }
 .track .anomaly {
   padding-inline: 6px;
-  background: #fff0d5;
-  color: #954600;
+  translate: -90% 0;
+  background: #e7f3fc;
+  color: #155c90;
 }
 .track .anomaly:hover {
-  background: #ffe2af;
-  color: #743600;
+  background: #cde7fb;
+  color: #104a76;
 }
 .track > button:before {
   content: '';
@@ -1071,7 +1076,7 @@ canvas.pending { opacity: 0.3; }
   pointer-events: none;
 }
 .track .anomaly::before {
-  background: #e17c0c;
+  left: 90%;
 }
 @container (width < 225px) {
   .track .anomaly {
@@ -1253,5 +1258,66 @@ canvas.pending { opacity: 0.3; }
     gap: 0.25em;
     white-space: normal;
   }
+}
+.camera-rail {
+  position: absolute;
+  inset: 100% 7px auto;
+  height: 4px;
+  background: #94ccec;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.camera-rail i {
+  position: absolute;
+  height: 100%;
+  background: #c35b09;
+}
+.track .anomaly, .track .gap-marker, .track .clip-b {
+  top: calc(100% + 4px);
+  min-height: 19px;
+}
+.track .gap-marker {
+  translate: -78% 0;
+  color: #914000;
+  background: #ffead1;
+  padding: 0 4px;
+}
+.track .gap-marker::before { left: 78%; background: #c35b09; }
+.track .gap-marker.active, .track .gap-marker:hover { color: white; background: #a64b09; }
+.track .clip-b { right: -5px; translate: none; min-width: 26px; }
+.track .clip-b::before { display: none; }
+.home:not([data-scene="sunday"]) .track { margin-bottom: 21px; }
+@container (width < 270px) {
+  .track .anomaly { font-size: 10px; padding-inline: 2px; }
+  .track .gap-marker { font-size: 10px; padding-inline: 2px; translate: -82% 0; }
+  .track .clip-b { right: -10px; font-size: 10px; }
+}
+.missing :is(.classic-map, .friday-host) { opacity: .36; filter: grayscale(.85); }
+.gap-notice {
+  position: absolute;
+  top: 7%;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 14px 22px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: #645545;
+  font-variant-numeric: tabular-nums;
+}
+.gap-notice strong { color: #974705; font-size: 16px; }
+.gap-notice button {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #076aa8;
+  font-weight: 650;
+}
+@media (max-width: 740px) {
+  .gap-notice { top: 14%; padding: 10px 15px; }
+  .missing .detail { max-height: min(68%, calc(100% - 180px)); }
 }
 </style>

@@ -81,7 +81,7 @@ def outlet(tr, release, X, Y, refs):
     tangent = LAYOUT["bend"] + road["dx"] - road["stop"] if slip else 0
     if through:
         tangent = -2 * road["stop"]
-    mask = (station > tangent) & (tr["t"] > float(release["t_project_s"]))
+    mask = (station > tangent) & (tr["t"] > float(release["t_camera_s"]))
     if mask.sum() < 4:
         return X, Y
     s = station[mask] - tangent

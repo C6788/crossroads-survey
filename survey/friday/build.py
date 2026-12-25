@@ -9,6 +9,8 @@ from continuity import LINK, candidates, footway, link, walk_windows
 from evidence import (
     ARMS,
     CALIBRATION,
+    GAP_START,
+    GAP_END,
     OUTPUT,
     SOURCES,
     digest,
@@ -44,7 +46,7 @@ def tag(raw):
 
 def motors(report):
     entries, releases = [
-        {r["journey_id"]: r for r in rows("model/motor_" + name + ".csv") if r["in_hour"] == "True"}
+        {r["journey_id"]: r for r in rows("model/motor_" + name + ".csv") if r["in_camera_hour"] == "True"}
         for name in ("entries", "releases")
     ]
     for key in entries.keys() & releases.keys():
@@ -74,8 +76,8 @@ def motors(report):
         mask = (times >= span(key)[0]) & (times < span(key)[1])
         part = select(raw[key], mask)
         report["motorSamples"] += len(part["t"])
-        gate = float(entry["t_project_s"]) if entry else None
-        passed = float(release["t_project_s"]) if release else None
+        gate = float(entry["t_camera_s"]) if entry else None
+        passed = float(release["t_camera_s"]) if release else None
         other = raw.get(matches.get(key))
         combined = link(part, other, release)
         while True:
@@ -218,7 +220,8 @@ def main():
         )
     }
     data = dict(
-        version="L5-video-2",
+        version="L5-camera-1",
+        gap=dict(start=GAP_START, end=GAP_END),
         step=1,
         stride=STRIDE,
         agents=agents,

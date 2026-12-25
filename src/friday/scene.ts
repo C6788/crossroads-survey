@@ -10,6 +10,7 @@ export function createFridayPlayback(source: Friday) {
   return (data: Friday, time: number, selected: number | null) => {
     const frame = play(data, time)
     const phase = signalAt(data, time)
+    if (!phase) return { ...frame, lights: null, trace: undefined }
     const key = phase.dir + phase.light + phase.walk
     let lights = lamps.get(key)
     if (!lights) {

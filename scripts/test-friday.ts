@@ -20,7 +20,7 @@ const cars = data.agents.filter((a): a is Motor => a.body !== 'walk')
 const people = data.agents.filter((a): a is Walker => a.body === 'walk')
 const close = (actual: number, expected: number, tol = 0.001) =>
   assert.ok(Math.abs(actual - expected) <= tol, actual + ' ≠ ' + expected)
-assert.equal(data.version, 'L5-video-2')
+assert.equal(data.version, 'L5-camera-1')
 assert.equal(data.stride, 12)
 assert.deepEqual(
   Object.keys(data.evidence)
@@ -29,23 +29,23 @@ assert.deepEqual(
   ['tracks/pedestrian_tracks.parquet', 'tracks/vehicle_tracks.parquet'],
 )
 assert.ok(Object.keys(data.inputs).every((x) => !x.startsWith('simulation/')))
-assert.equal(data.report.motorSamples, 2543422)
-assert.equal(data.report.walkSamples, 68834)
-assert.equal(data.report.exitMatches, 30)
-assert.equal(data.report.linkCandidates, 85)
+assert.equal(data.report.motorSamples, 2478041)
+assert.equal(data.report.walkSamples, 66558)
+assert.equal(data.report.exitMatches, 29)
+assert.equal(data.report.linkCandidates, 84)
 assert.equal(data.report.links, 58)
-assert.equal(data.report.linkedSamples, 6009)
-assert.equal(data.report.contextSamples, 40621)
-assert.equal(data.report.longerWalks, 244)
+assert.equal(data.report.linkedSamples, 5851)
+assert.equal(data.report.contextSamples, 39998)
+assert.equal(data.report.longerWalks, 242)
 const outletIds = cars.flatMap((a) => (a.continuation ? [a.continuation] : []))
 assert.equal(outletIds.length, data.report.links)
 assert.equal(new Set(outletIds).size, outletIds.length)
 assert.ok(cars.every((a) => !outletIds.includes(a.id)))
 const rights = cars.filter((a) => a.gate !== null && a.release !== null && a.turn === 'right')
-assert.equal(rights.filter((a) => !a.stopEstimated && a.stopped === 0).length, 543)
-assert.equal(rights.filter((a) => !a.stopEstimated && a.stopped > 0).length, 122)
-assert.equal(rights.filter((a) => a.stopEstimated).length, 92)
-assert.equal(rights.filter((a) => a.stopEstimated && a.stopped > 0).length, 32)
+assert.equal(rights.filter((a) => !a.stopEstimated && a.stopped === 0).length, 532)
+assert.equal(rights.filter((a) => !a.stopEstimated && a.stopped > 0).length, 118)
+assert.equal(rights.filter((a) => a.stopEstimated).length, 89)
+assert.equal(rights.filter((a) => a.stopEstimated && a.stopped > 0).length, 30)
 const through = new Map<string, number>()
 for (const a of people) {
   for (const key of new Set([a.id, a.legs[0].journey])) {
@@ -53,18 +53,18 @@ for (const a of people) {
     through.set(key, a.end)
   }
 }
-assert.equal(cars.length, 3855)
-assert.equal(new Set(cars.map((a) => a.id)).size, 3855)
+assert.equal(cars.length, 3726)
+assert.equal(new Set(cars.map((a) => a.id)).size, 3726)
 const inbound = cars.filter((a) => a.gate !== null)
-assert.equal(inbound.length, 3436)
-assert.equal(cars.filter((a) => a.release !== null).length, 3419)
-assert.equal(inbound.filter((a) => a.release !== null).length, 3000)
-assert.equal(inbound.filter((a) => !a.filled).length, 2915)
-assert.equal(inbound.filter((a) => a.filled && a.src === 'B').length, 301)
-assert.equal(inbound.filter((a) => a.src === 'C').length, 220)
-assert.equal(new Set(people.map((a) => a.id)).size, 261)
+assert.equal(inbound.length, 3333)
+assert.equal(cars.filter((a) => a.release !== null).length, 3315)
+assert.equal(inbound.filter((a) => a.release !== null).length, 2922)
+assert.equal(inbound.filter((a) => !a.filled).length, 2839)
+assert.equal(inbound.filter((a) => a.filled && a.src === 'B').length, 289)
+assert.equal(inbound.filter((a) => a.src === 'C').length, 205)
+assert.equal(new Set(people.map((a) => a.id)).size, 259)
 assert.equal(people.flatMap((a) => a.legs).filter((l) => l.kind === 'main').length, 154)
-assert.equal(people.flatMap((a) => a.legs).filter((l) => l.kind === 'slip').length, 167)
+assert.equal(people.flatMap((a) => a.legs).filter((l) => l.kind === 'slip').length, 164)
 assert.equal(approaches.find((r) => r.direction === 'E')!.left, 3, 'keep the other surveys unchanged')
 for (const r of intersectionRoads) {
   const opposite = intersectionRoads.find((x) => x.direction === r.throughFrom)!
@@ -91,8 +91,8 @@ let frames = 0,
 for (const [i, a] of data.agents.entries()) {
   const track = decode(data.tracks[i], a)
   assert.ok(a.start >= 0 && a.start < a.end && a.end <= 3600)
-  if (a.id.startsWith('L5A')) assert.ok(a.end <= 3010)
-  else assert.ok(a.start >= 3010)
+  if (a.id.startsWith('L5A')) assert.ok(a.end <= data.gap.start)
+  else assert.ok(a.start >= data.gap.end)
   frames += track.time.length
   for (let k = 0; k < a.points; k++) {
     assert.ok(Number.isFinite(track.east[k]) && Number.isFinite(track.north[k]))
@@ -151,7 +151,7 @@ for (const [i, a] of data.agents.entries()) {
     linked++
   }
 }
-assert.equal(linked, 3000)
+assert.equal(linked, 2922)
 assert.equal(recovered, data.report.exitMatches)
 assert.ok(frames > 500000 && frames < data.report.motorSamples)
 const get = createPlayer(data)
@@ -160,73 +160,71 @@ function observe(id: string, time: number) {
   assert.ok(v, id + ' missing at ' + time)
   return v
 }
-// Independent observations from frame 216 of the raw vehicle Parquet and
-// a crossing frame from the pedestrian file. Units here are metres/seconds.
-const car = observe('L5A-V000110', 9.001667)
-close(car.pose.speed, 6.60749, 0.06)
-close(car.pose.accel!, -2.218, 0.08)
-close(car.pose.heading!, 57.342, 0.5)
-close(car.pose.east, -28.215, 0.09)
-close(car.pose.north, -31.944, 0.09)
-close(car.pose.distance, 14.54, 0.15)
-assert.equal(car.pose.lane, 4)
-const ped = observe('L5A-P000153', 69.76)
+// Frame 2732 in L5A and a pedestrian crossing, both on the camera clock.
+const car = observe('L5A-V000406', 59.85)
+close(car.pose.speed, 5.16134, 0.06)
+close(car.pose.accel!, -2.49, 0.08)
+close(car.pose.heading!, 64.102, 0.5)
+close(car.pose.east, -28.074, 0.09)
+close(car.pose.north, -39.15, 0.09)
+close(car.pose.distance, 20.38, 0.15)
+assert.equal(car.pose.lane, 6)
+const ped = observe('L5A-P000153', 15.76)
 close(ped.pose.speed, 1.564, 0.08)
 close(ped.pose.heading!, 148.51, 1.5)
 close(ped.pose.east, 11.45, 0.12)
 close(ped.pose.north, 21.85, 0.12)
-// The same pedestrian was visible well before and after the marked legs.
-const pre = observe('L5A-P000153', 5)
-assert.equal(pre.index, ped.index)
+const pre = observe('L5A-P000054', 76)
+assert.equal(pre.index, observe('L5A-P000054', 80).index)
 assert.ok(pre.pose.quality & quality.footway)
-assert.ok(observe('L5A-P000153', 89).pose.quality & quality.footway)
-assert.ok(!get(data, 90).visible.some((x) => x.index === ped.index))
-const original = observe('L5A-V007150', 1953)
+assert.ok(observe('L5A-P000153', 35).pose.quality & quality.footway)
+
+const original = observe('L5A-V007150', 1899)
 assert.equal((original.agent as Motor).stopped, 0)
 assert.equal(original.pose.stopped, false)
 assert.ok(original.pose.speed < 0.5)
-assert.ok(observe('L5A-V007150', 1954).pose.travelled > original.pose.travelled + 0.12)
-const joined = observe('L5A-V007150', 1970)
+assert.ok(observe('L5A-V007150', 1900).pose.travelled > original.pose.travelled + 0.12)
+const joined = observe('L5A-V007150', 1916)
 assert.equal(joined.index, original.index)
 assert.equal((joined.agent as Motor).continuation, 'L5A-V007151')
 assert.ok(joined.pose.quality & quality.linkedOutlet)
 assert.ok(!get(data, 1980).visible.some((a) => a.index === joined.index))
 // A different right turn has a measured pause during a pedestrian crossing.
-const waiting = observe('L5A-V001646', 480)
+const waiting = observe('L5A-V001646', 426)
 assert.equal(waiting.pose.stopped, true)
 assert.equal((waiting.agent as Motor).stopped, 1.75)
 assert.equal((waiting.agent as Motor).stopEstimated, false)
-close(waiting.pose.travelled, observe('L5A-V001646', 481).pose.travelled)
-assert.equal(observe('L5A-P003991', 480).agent.body, 'walk')
+close(waiting.pose.travelled, observe('L5A-V001646', 427).pose.travelled)
+assert.equal(observe('L5A-P003991', 426).agent.body, 'walk')
 // Multiple stops with real progress in between, even inside one second.
-const resumed = observe('L5A-V002607', 743.98)
+const resumed = observe('L5A-V002607', 689.98)
 assert.equal((resumed.agent as Motor).stopSpans.length, 2)
-assert.equal(observe('L5A-V002607', 743.6).pose.stopped, true)
+assert.equal(observe('L5A-V002607', 689.6).pose.stopped, true)
 assert.equal(resumed.pose.stopped, false)
-assert.equal(observe('L5A-V002607', 744.4).pose.stopped, true)
-assert.ok(observe('L5A-V002607', 744.15).pose.travelled > resumed.pose.travelled)
-assert.equal((observe('L5A-V000406', 120).agent as Motor).stopEstimated, true)
-assert.equal(observe('L5A-V000406', 120).pose.stopped, true)
+assert.equal(observe('L5A-V002607', 690.4).pose.stopped, true)
+assert.ok(observe('L5A-V002607', 690.15).pose.travelled > resumed.pose.travelled)
+assert.equal((observe('L5A-V000406', 66).agent as Motor).stopEstimated, true)
+assert.equal(observe('L5A-V000406', 66).pose.stopped, true)
 const show = createFridayPlayback(data)
-const screen = show(data, 1970, joined.index)
-assert.deepEqual(screen.trace!(1965), observe('L5A-V007150', 1965).pose)
-assert.equal(show(data, 0, null).lights.W.straight, 'green')
-assert.equal(show(data, 9.7, null).lights.E.left, 'green')
-assert.equal(observe('L5A-V010650', 2540).pose.lane, 5)
-assert.equal(observe('L5A-V010650', 2634).pose.lane, 4)
+const screen = show(data, 1916, joined.index)
+assert.deepEqual(screen.trace!(1911), observe('L5A-V007150', 1911).pose)
+assert.equal(show(data, 0, null).lights?.E.straight, 'green')
+assert.equal(show(data, 9.7, null).lights?.S.left, 'green')
+assert.equal(observe('L5A-V010650', 2486).pose.lane, 5)
+assert.equal(observe('L5A-V010650', 2580).pose.lane, 4)
 // Both vehicles enter from the west in the same lane.
 // The car moves over before reaching the far zebra. The truck stays straight.
-close(observe('L5A-V001431', 474).pose.x, 11.2, 0.08)
-close(observe('L5A-V001431', 479).pose.x, 8, 0.12)
-close(observe('L5A-V001623', 479).pose.x, 11.2, 0.12)
-const busA = observe('L5A-V001011', 355).pose
-const busB = observe('L5A-V001148', 355).pose
+close(observe('L5A-V001431', 420).pose.x, 11.2, 0.08)
+close(observe('L5A-V001431', 425).pose.x, 8, 0.12)
+close(observe('L5A-V001623', 425).pose.x, 11.2, 0.12)
+const busA = observe('L5A-V001011', 301).pose
+const busB = observe('L5A-V001148', 301).pose
 assert.ok(Math.abs(busA.y - busB.y) > data.sizes.bus[1])
 assert.ok(Math.abs(busA.yaw) < 0.06 && Math.abs(busB.yaw) < 0.06)
-const beyond = observe('L5A-V003178', 936.5)
+const beyond = observe('L5A-V003178', 882.5)
 assert.ok(beyond.pose.quality & quality.estimatedCrossing)
 assert.ok(beyond.pose.distance < -75 && beyond.pose.speed > 10)
-const partial = observe('L5B-V002874', 3228)
+const partial = observe('L5B-V002874', 3269)
 assert.ok(partial.pose.quality & quality.partialTrack)
 assert.ok(partial.pose.distance < -20)
 const paused = observe('L5A-V000110', 30)
@@ -235,39 +233,52 @@ close(paused.pose.travelled, later.pose.travelled)
 assert.equal(paused.pose.heading, null)
 const tire = (v: typeof car, side = 0) => wheelPose(v.pose, 'car', side, true)
 close(tire(paused).roll, tire(later).roll)
-const next = observe('L5A-V000110', 9.1)
+const next = observe('L5A-V000406', 59.95)
 close((tire(car).roll - tire(next).roll) * chassis.car.radius, next.pose.travelled - car.pose.travelled)
-const turn = observe('L5A-V000007', 30)
+const turn = observe('L5A-V000264', 47)
 assert.ok(tire(turn).steer > 0.035 && tire(turn, -0.7).steer > tire(turn, 0.7).steer)
-const turning = observe('L5A-V000007', 32)
+const turning = observe('L5A-V000264', 49)
 const revolved = (side: number) => tire(turn, side).roll - tire(turning, side).roll
 assert.ok(revolved(0.7) > revolved(-0.7), 'outside wheel must roll farther on a left turn')
 assert.equal(wheelPose(turn.pose, 'car', 0, false).steer, 0)
-assert.deepEqual(observe('L5A-V000110', 9.001667).pose, car.pose)
-assert.deepEqual(sample(car.track, 9.001667 - car.agent.start), car.pose)
-assert.equal(get(data, 2112).cars, 63)
-assert.equal(get(data, 2112).people, 14)
-assert.equal(get(data, 2775).people, 6)
+assert.deepEqual(observe('L5A-V000406', 59.85).pose, car.pose)
+assert.deepEqual(sample(car.track, 59.85 - car.agent.start), car.pose)
+assert.equal(get(data, 2058).cars, 63)
+assert.equal(get(data, 2058).people, 14)
+assert.equal(get(data, 2721).people, 6)
 assert.ok(get(data, 3600).visible.length > 0)
-assert.ok(get(data, 3009.999).visible.length > 0)
-assert.ok(get(data, 3009.999).visible.every((v) => v.agent.id.startsWith('L5A-')))
-assert.ok(get(data, 3010).visible.every((v) => v.agent.id.startsWith('L5B-')))
-assert.equal(data.signals.length, 398)
+assert.deepEqual(data.gap, { start: 2956.273333, end: 3051 })
+assert.ok(get(data, 0).cars > 0)
+assert.ok(get(data, 2956.27).cars > 0)
+assert.ok(get(data, 3051).cars > 0)
+for (const t of [data.gap.start, 3000, 3010, 3050.999]) {
+  assert.equal(get(data, t).visible.length, 0)
+  assert.equal(signalAt(data, t), null)
+  assert.equal(show(data, t, null).lights, null)
+  assert.equal(nextGreen(data, t, 'S'), Infinity)
+}
+assert.equal(nextGreen(data, 2950, 'S'), Infinity)
+for (const [arm, gates, releases] of [['E',1237,1186], ['S',696,752], ['W',920,904], ['N',480,473]] as const) {
+  const fromArm = cars.filter(a => a.arm === arm)
+  assert.equal(fromArm.filter(a => a.gate !== null).length, gates)
+  assert.equal(fromArm.filter(a => a.release !== null).length, releases)
+}
+assert.equal(data.signals.length, 390)
 for (const [t, dir, light, left] of [
-  [0, 'W', 'green', 5],
-  [4.7, 'W', 'amber', 3],
-  [7.7, 'W', 'red', 2],
-  [9.7, 'E', 'green', 47],
-  [56.7, 'E', 'amber', 3],
-  [3008, 'W', 'green', 2],
-  [3010, 'S', 'green', 17],
-  [3600, 'N', 'green', 0],
+  [0, 'E', 'green', 3],
+  [2.7, 'E', 'amber', 3],
+  [5.7, 'E', 'red', 4],
+  [9.7, 'S', 'green', 26],
+  [2956, 'W', 'green', 1],
+  [3051, 'S', 'green', 17],
+  [3600, 'S', 'green', 0],
 ] as const) {
   const p = signalAt(data, t)
+  assert.ok(p)
   assert.deepEqual([p.dir, p.light, p.left], [dir, light, left])
 }
-close(nextGreen(data, 0, 'E'), 9.626667)
-assert.equal(nextGreen(data, 10, 'E'), 0)
+close(nextGreen(data, 0, 'S'), 9.626667)
+assert.equal(nextGreen(data, 10, 'S'), 0)
 for (const phase of data.signals) assert.match(phase.walk, /^[01]{8}$/)
 
 const files = new Map<string, string>()
@@ -292,7 +303,7 @@ for (const [i, url] of urls.entries()) {
   }
 }
 console.log(
-  '周五原始视频核验通过，3855 个机动车标识、261 个行人标识、' +
+  '周五原始视频核验通过，3726 个机动车标识、259 个行人标识、' +
     frames +
     ' 个关键帧、四向车道对齐、停车与滚动、信号和 30 个分段。',
 )

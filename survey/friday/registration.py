@@ -145,12 +145,12 @@ def stop_lanes(releases):
         road = ROADS[arm]
         events = sorted(
             (r for r in releases.values() if r["arm"] == arm and r["turn_final"] == "through"),
-            key=lambda r: float(r["t_project_s"]),
+            key=lambda r: float(r["t_camera_s"]),
         )
         for i, r in enumerate(events):
-            time = float(r["t_project_s"])
+            time = float(r["t_camera_s"])
             near = [
-                e for e in events[max(0, i - 10) : i + 11] if abs(float(e["t_project_s"]) - time) < 0.86
+                e for e in events[max(0, i - 10) : i + 11] if abs(float(e["t_camera_s"]) - time) < 0.86
             ]
             lane = int(r["lane"])
             same = [e for e in near if resolved.get(e["journey_id"], int(e["lane"])) == lane]
