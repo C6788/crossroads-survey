@@ -24,7 +24,7 @@ function positionPanel(event: MouseEvent) {
         <strong>周五路口三维复现数据</strong>
         <button class="icon-btn" type="button" aria-label="关闭数据下载" @click="panel?.hidePopover()"><X /></button>
       </div>
-      <p>选择一个版本下载，两个版本均附字段说明。</p>
+      <p>两版均按相机时间统计，附字段说明。17:49:16 至 17:50:51 缺测约 95 秒。</p>
       <a v-for="file in archives" :key="file.filename" class="archive"
          :href="base + file.filename" :download="file.filename">
         <FileArchive :size="22" aria-hidden="true" />

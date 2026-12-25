@@ -3,6 +3,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { pathToFileURL } = require('node:url')
 const fs = require('node:fs')
+const { createHash } = require('node:crypto')
 
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
@@ -29,6 +30,7 @@ async function main() {
     downloads.length = 0
     await page.getByText('下载数据', {exact:true}).first().click()
     await page.locator('.download-panel:visible').waitFor()
+    assert.match(await page.locator('.download-panel:visible').innerText(), /相机时间.*缺测约 95 秒/)
     const { archives } = require('../src/downloads.json')
     assert.equal(downloads.length, 0)
     assert.equal(await page.locator('.download-panel .archive').count(), 2)
@@ -42,7 +44,11 @@ async function main() {
       await link.click()
       const received = await pending
       assert.equal(received.suggestedFilename(), file.filename)
-      assert.equal(fs.statSync(await received.path()).size, file.bytes)
+      const saved = await received.path()
+      assert.equal(fs.statSync(saved).size, file.bytes)
+      const hash = createHash('sha256')
+      for await (const chunk of fs.createReadStream(saved)) hash.update(chunk)
+      assert.equal(hash.digest('hex'), file.sha256)
     }
     await page.keyboard.press('Escape')
     const nav = page.getByRole('navigation', { name: '主导航' })

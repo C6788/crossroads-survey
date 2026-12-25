@@ -5,14 +5,16 @@
     {
       "label": "精简版",
       "filename": "friday-l5-lite.zip",
-      "bytes": 21481214,
-      "description": "道路与标定、车辆位置与过线、行人过街、信号配时"
+      "bytes": 21482886,
+      "description": "道路与标定、车辆位置与过线、行人过街、信号配时",
+      "sha256": "eebed7b5be666d1246e5cbcfe2e417b11a45607aa3f97ef130e8dba8eda8db02"
     },
     {
       "label": "完整版",
       "filename": "friday-l5-full.zip",
-      "bytes": 783267638,
-      "description": "含精简版全部数据，另含机动车和行人的逐帧轨迹（Parquet）"
+      "bytes": 783269316,
+      "description": "含精简版全部数据，另含机动车和行人的逐帧轨迹（Parquet）",
+      "sha256": "689078362f0181252b9a937ee100bbe1b1be029bb97e85c6698a97d88cf615dc"
     }
   ]
 }
