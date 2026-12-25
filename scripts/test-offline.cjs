@@ -3,15 +3,6 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { pathToFileURL } = require('node:url')
 const fs = require('node:fs')
-const replay = require('../src/sumo/data/four-rounds.json')
-const file = (name, xml) => ({ name, mimeType: 'application/xml', buffer: Buffer.from(xml) })
-const fcd = (times, lane = 'W_main_0') => '<fcd-export>' + times.map(t =>
-  `<timestep time="${t}">${t === 1 ? '' : `<vehicle id="car" lane="${lane}" x="${-80+t*2}" y="-15.85" speed="${t*2}"/>`}</timestep>`
-).join('') + '</fcd-export>'
-const net = '<net><edge>' + [...new Set(replay.schemes.flatMap(s => s.lanes))]
-  .map(id => `<lane id="${id}"/>`).join('') + '</edge><tlLogic id="J" type="static">' +
-  replay.schemes[0].phases.map(p => `<phase name="${p.name}" duration="${p.duration}" state="${p.state}"/>`).join('') +
-  '</tlLogic></net>'
 
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
@@ -54,68 +45,17 @@ async function main() {
       assert.equal(fs.statSync(await received.path()).size, file.bytes)
     }
     await page.keyboard.press('Escape')
-    await page.getByText('数据展示', {exact:true}).first().click()
-    await page.waitForFunction(() => window.__JT__)
-    console.log('Offline WebGL2, date switch, seek and download choices OK')
-    const state = () => page.evaluate(() => window.__JT__.getState())
-    for (const scheme of replay.schemes) {
-      await page.evaluate(id => {
-        window.__JT__.setPlaying(false)
-        window.__JT__.selectScheme(id)
-        window.__JT__.setTime(130)
-      }, scheme.id)
-      const s = await state()
-      assert.equal(s.activeVehicles, scheme.series.activeAll[130])
-      assert.equal(s.duration, scheme.duration)
-      assert.ok(s.render.triangles > 0)
-    }
-    // 第四轮公交车出弯时，从车身中心拾取。切换视角后立即投影。
-    const bus = await page.evaluate(() => {
-      const app = window.__JT__
-      app.setTime(659.5)
-      app.setInstantView('top')
-      const v = app.getVisibleVehicles().find(car => car.id === 'veh_0544')
-      return app.project(v.centerX, v.centerY, 0.9)
-    })
-    await page.mouse.click(bus.x, bus.y)
-    assert.equal((await state()).lockedVehicleId, 'veh_0544')
-    await page.keyboard.press('Escape')
-    assert.equal((await state()).lockedVehicleId, null)
-    const input = page.locator('#fcdFileInput')
-    for (const [xml, extra, message] of [
-      [fcd([0]), null, '时间点不足'],
-      [fcd([0,1,7201]), null, '7200'],
-      [fcd([0,0.001]), null, '步长'],
-      [fcd([0,2], 'E_in_1'), null, '坐标'],
-      [fcd([0,2], 'other'), null, '车道'],
-      [fcd([0,2]), net.replace('W_green','unknown'), '灯色'],
-      [fcd([0,2]), net.replace('GGGGG','rrrrr'), '灯色'],
-    ]) {
-      await input.setInputFiles([file('fcd.xml', xml), ...(extra ? [file('test.net.xml', extra)] : [])])
-      await page.locator('#appToast.is-error').filter({hasText:message}).waitFor()
-      assert.equal((await state()).schemeId, 'r4')
-    }
-    await input.setInputFiles([file('fcd.xml',fcd([0,1,2,5])), file('test.net.xml',net)])
-    await page.waitForFunction(() => window.__JT__.getState().data.schemes === 5)
-    for (const [t,n] of [[1,1],[2,1],[3,0],[5,1]]) {
-      await page.evaluate(t => window.__JT__.setTime(t),t)
-      const s = await state()
-      assert.equal(s.activeVehicles, n)
-      assert.equal(s.signal.cycle, 165)
-      assert.equal(s.signal.lit.W,'green')
-      assert.equal(s.durationValidation.validSteps,4)
-      assert.ok(s.durationValidation.ok)
-      if (t === 1 || t === 2) assert.equal(s.avgAccel,2)
-    }
-    await page.evaluate(() => window.__JT__.setTime(1))
-    assert.deepEqual(await page.evaluate(() => {
-      const { x, y, angle } = window.__JT__.getVisibleVehicles()[0]
-      return [x, y, angle]
-    }), [-78, -16.65, 90])
-    await input.setInputFiles(file('alone.xml', fcd([0, 0.5, 1.5])))
-    await page.waitForFunction(() => window.__JT__.getState().data.schemes === 6)
-    assert.equal((await state()).signal.cycle, 165)
-    assert.equal((await state()).duration, 1.5)
+    const nav = page.getByRole('navigation', { name: '主导航' })
+    assert.deepEqual(await nav.getByRole('link').allTextContents(), ['首页', '智能配时', '成果分析'])
+    await page.setViewportSize({ width: 403, height: 828 })
+    await page.evaluate(() => { location.hash = '/rounds' })
+    await page.waitForURL(url => url.hash === '#/')
+    await page.locator('.home-shell main canvas:visible').waitFor()
+    assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    await nav.getByRole('link', { name: '成果分析' }).click()
+    await page.waitForURL(url => url.hash === '#/analysis')
+    await page.setViewportSize({ width: 1440, height: 940 })
+    console.log('Offline navigation, legacy route, WebGL2, date switch, seek and downloads OK')
     await page.evaluate(() => { location.hash = '/data?tab=车型&cls=小客车' })
     await page.waitForURL(url => url.hash === '#/analysis')
     const metrics = () => page.locator('.metrics strong').allTextContents()
@@ -139,11 +79,11 @@ async function main() {
     assert.equal(await page.locator('.analysis .note, .findings, a[href*="#/data"]').count(), 0)
     await page.locator('.plot').first().click()
     assert.ok(page.url().endsWith('#/analysis'))
-    await page.evaluate(() => { location.hash = '/control' })
+    await nav.getByRole('link', { name: '智能配时' }).click()
     assert.ok((await download('配时 CSV')).includes('原方案'))
     assert.ok(JSON.parse(await download('结果 JSON')).plan.spans.length > 0)
     assert.deepEqual(errors, [])
-    console.log('Four rounds and R2 import OK')
+    console.log('Control exports OK')
   } finally {
     await browser.close()
   }

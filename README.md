@@ -2,7 +2,7 @@
 
 ## 智能配时
 
-首页和「数据展示」页新增 [智能配时](智能配时.md) 入口。进入 `#/control` 可在同一时刻切换原方案与指令方案、回放 12 对 SUMO 车流、查看各进口排队并导出配时。GitHub Pages 和离线版仅提供预计算回放。完整配时需要启动本机 Python 客户端并连接第五轮服务。详见[车道映射与适用范围](智能配时.md#第五轮车道如何映射到首页)和[脱敏运行记录](智能配时.md#北进口运行记录)。
+从首页进入 [智能配时](智能配时.md)（`#/control`），可在同一时刻切换原方案与指令方案、回放 12 对 SUMO 车流、查看各进口排队并导出配时。GitHub Pages 和离线版仅提供预计算回放。完整配时需要启动本机 Python 客户端并连接第五轮服务。详见[车道映射与适用范围](智能配时.md#第五轮车道如何映射到首页)和[脱敏运行记录](智能配时.md#北进口运行记录)。
 
 只预览本功能时，在 Node.js 24 下依次运行 `npm ci`、`npm run test:control` 和 `npm run dev:control`。独立预览无需调查原表。提交新指令需要另行接入已有的第五轮控制服务。
 
@@ -39,20 +39,6 @@
 点击顶部「下载数据」后选择一个版本。精简版包含道路与标定、车辆位置和事件、行人过街、信号配时。完整版还包含机动车与行人的逐帧 Parquet 轨迹。两者均附 README。
 
 线上链接指向 [GitHub Releases](https://github.com/Yerdan54427/crossroads-survey/releases/tag/friday-l5-data-v1)，版本、文件名和字节数在 [src/downloads.json](src/downloads.json) 中维护。离线页不嵌入 ZIP，单独复制 HTML 仍可播放。需要断网下载时，请将两个 ZIP 原样放在 HTML 同级的 `下载数据/` 文件夹，并保留英文文件名。该文件夹不进入 Git 仓库或网站构建。
-
-## 数据展示
-
-点击「数据展示」进入 [SUMO 四轮仿真](src/pages/FourRounds.vue)（`#/rounds`），默认第四轮。切换方案可对照同一仿真时刻，选择车辆可查看单车轨迹，也可通过「导入 FCD」或拖放当前 R2 路网的 XML 加载临时方案。离开此页会释放场景及临时方案。右上角的房屋图标返回首页。
-
-四轮方案使用附件自带的 R2 路网与 SUMO 轨迹，各 772 辆，有效时长分别为 1024、947、1024、935 秒。仿真计时从 0 秒开始，与首页调查时钟和调查统计独立。[模型和回放数据](src/sumo/data/)由 Vite 直接嵌入离线包，无需原 HTML 文件。解析、渲染、交互及页面生命周期在 [src/sumo](src/sumo/) 中分别维护，独立样式见 [four-rounds.css](src/styles/four-rounds.css)。
-
-### R2 轨迹导入
-
-- 选择一个 SUMO `fcd.xml`（最多 64 MiB）。四轮车辆须提供车道编号和本地米制坐标。按内置四轮车道及各车道轨迹坐标范围检查，范围外留 20 米余量。该检查用于发现不兼容数据，无法证明两份路网几何完全相同。
-- 单独导入沿用当前选中方案的配时。可同时提供一个 `*.net.xml`（最多 4 MiB），须包含内置车道、路口 J 的单套静态零偏移配时，名称和灯色须与 R2 对应，时长可以调整。无法识别时保留原方案。
-- 时间戳须在 0–7200 秒内并对齐采样网格，步长 0.01–60 秒，最多 10 万个间隔、40 万条样本（含插值）、5000 段轨迹，至少两个有效时刻。保持等间距输出，整帧丢失时若没有更短的间隔可供识别，无法推断原采样步长。
-- 同车仅缺一帧且两端相距不超过 2 秒时，线性插值位置和速度并计入回放统计，明细列出原始有效样本及插值数量。更长缺口断开，后续段显示为原车号加 `@起始步`。优先使用文件加速度，缺失时按同段实际时间差计算，段首缺值按 0 展示。
-- 构建后可在已有 Playwright 的环境运行 `node scripts/test-offline.cjs`。可通过 `PLAYWRIGHT_EXECUTABLE_PATH` 指定支持 WebGL 2 的 Chromium 浏览器。
 
 ## 周日回放
 
@@ -104,12 +90,12 @@ npm test
 npm run build
 ```
 
-轨迹包记录输入文件摘要。构建会检查道路几何和预处理脚本是否与轨迹包一致。在已配置 Playwright 的环境可运行 `npm run test:friday:browser` 检查断网播放、两套场景、移动端、人车选择和跨日期切换。可用 `PLAYWRIGHT_EXECUTABLE_PATH` 指定支持 WebGL 2 的 Edge 或 Chromium。
+轨迹包记录输入文件摘要。构建会检查道路几何和预处理脚本是否与轨迹包一致。在已配置 Playwright 的环境可运行 `node scripts/test-offline.cjs` 检查离线导航、下载和分析图表，运行 `npm run test:friday:browser` 检查断网播放、两套场景、移动端、人车选择和跨日期切换。可用 `PLAYWRIGHT_EXECUTABLE_PATH` 指定支持 WebGL 2 的 Edge 或 Chromium。
 
 - `npm run data` 处理原调查版本，生成 `public/data/survey.json`、`public/data/sunday.json` 和[原调查版回放检验](survey/周五回放检验.md)。
 - `npm test` 重新生成数据，检查时间、车道、信号、记录数、快照、原始字段和模拟过线误差，并核验周五 L5 轨迹、灯色、分段和 SUMO 四轮回放数据。
 - `npm run dev` 重新生成数据并启动 Vite。修改 CSV 后重新运行。
-- `npm run build` 重新生成数据，执行 Vue 和 TypeScript 类型检查，构建 dist 目录和离线单文件。在线发布 index.html、assets、downloads 和 media，保留 assets 下所有分包。无需另行发布 dist/data。首页先加载周五回放，周日数据、四轮仿真、智能配时和分析图表在首次使用时加载。离线版另行在内存中打包，图表、原始 CSV、周五视频轨迹与周日回放轨迹嵌入同一个页面，构建可能提示单个脚本较大。
+- `npm run build` 重新生成数据，执行 Vue 和 TypeScript 类型检查，构建 dist 目录和离线单文件。在线发布 index.html、assets、downloads 和 media，保留 assets 下所有分包。无需另行发布 dist/data。首页先加载周五回放，周日数据、智能配时和分析图表在首次使用时加载。离线版另行在内存中打包，图表、原始 CSV、周五视频轨迹与周日回放轨迹嵌入同一个页面，构建可能提示单个脚本较大。
 
 ### 在线回放缓冲
 

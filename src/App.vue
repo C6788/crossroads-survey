@@ -15,8 +15,8 @@ async function toggleFull() {
 }
 </script>
 <template>
-  <div :class="{ shell: !$route.meta.standalone, 'home-shell': $route.path === '/', 'dated-shell': $route.path === '/' || $route.path === '/analysis', 'control-shell': $route.path === '/control' }">
-    <header v-if="$route.matched.length && !$route.meta.standalone" class="topbar card">
+  <div class="shell" :class="{ 'home-shell': $route.path === '/', 'dated-shell': $route.path === '/' || $route.path === '/analysis', 'control-shell': $route.path === '/control' }">
+    <header v-if="$route.matched.length" class="topbar card">
       <RouterLink class="brand" to="/">
         <i class="sprite traffic"></i>
         <div>
@@ -31,7 +31,6 @@ async function toggleFull() {
       </div>
       <nav aria-label="主导航">
         <RouterLink to="/">首页</RouterLink>
-        <RouterLink to="/rounds">数据展示</RouterLink>
         <RouterLink to="/control">智能配时</RouterLink>
         <RouterLink to="/analysis">成果分析</RouterLink>
         <DownloadData />
@@ -78,7 +77,7 @@ async function toggleFull() {
         日配时分别校时，依次放行西、东、南、北。屏幕车队、行人和缺失轨迹为模拟。南侧两段行人配时已按复核方向互换。
       </p>
       <p>
-        「数据展示」打开 SUMO 四轮仿真，可在右上角返回首页。「下载数据」提供周五路口三维复现数据。周日原表可在首页「周日拟合说明」中查看。
+        「下载数据」提供周五路口三维复现数据。周日原表可在首页「周日拟合说明」中查看。
       </p>
     </Dialog>
   </div>
